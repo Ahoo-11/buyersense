@@ -78,11 +78,27 @@ class LeadScoringEngine {
       'competitor_research': 0.5,
       'pricing_inquiry': 0.7,
       'demo_request': 0.9,
-      'trial_signup': 0.8
+      'trial_signup': 0.8,
+      'tech_adoption': 0.4,
+      'website_redesign': 0.3,
+      'security_audit': 0.6,
+      'api_exploration': 0.5,
+      'integration_inquiry': 0.7,
+      'feature_request': 0.6,
+      'compliance_requirement': 0.8
     };
 
     const totalScore = signals.reduce((sum, signal) => {
-      return sum + (signalScores[signal.type] || 0.1) * (signal.confidence || 1);
+      let score = signalScores[signal.type] || 0.1;
+      
+      // Apply temporal decay (recent signals are more valuable)
+      if (signal.detected) {
+        const daysSince = (Date.now() - new Date(signal.detected)) / (1000 * 60 * 60 * 24);
+        const temporalMultiplier = Math.max(0.3, 1 - (daysSince / 30)); // Decay over 30 days
+        score *= temporalMultiplier;
+      }
+      
+      return sum + score * (signal.confidence || 1);
     }, 0);
 
     return Math.min(totalScore, 1.0);
