@@ -1,0 +1,539 @@
+# BuyerSense API Documentation
+
+## Base URL
+```
+http://localhost:5000/api
+```
+
+## Authentication
+
+All protected endpoints require a JWT token in the Authorization header:
+```
+Authorization: Bearer <your-jwt-token>
+```
+
+### Rate Limits
+- General API: 100 requests per 15 minutes
+- Authentication: 5 requests per 15 minutes
+- Web Scraping: 50 requests per hour
+
+---
+
+## Endpoints
+
+### Health & Status
+
+#### GET /api/health
+Check API health and database status.
+
+**Response:**
+```json
+{
+  "status": "OK",
+  "timestamp": "2024-02-14T22:30:00.000Z",
+  "uptime": 3600,
+  "environment": "development",
+  "database": "connected"
+}
+```
+
+#### GET /api
+Get API information and available endpoints.
+
+---
+
+### Authentication
+
+#### POST /api/auth/register
+Create a new user account.
+
+**Request Body:**
+```json
+{
+  "name": "John Doe",
+  "email": "john@example.com",
+  "password": "securePassword123",
+  "company": "Acme Inc"
+}
+```
+
+**Response:**
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": "507f1f77bcf86cd799439011",
+    "name": "John Doe",
+    "email": "john@example.com"
+  }
+}
+```
+
+#### POST /api/auth/login
+Authenticate and receive JWT token.
+
+**Request Body:**
+```json
+{
+  "email": "john@example.com",
+  "password": "securePassword123"
+}
+```
+
+**Response:**
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": "507f1f77bcf86cd799439011",
+    "name": "John Doe",
+    "email": "john@example.com"
+  }
+}
+```
+
+#### GET /api/auth/profile
+Get current user profile (protected).
+
+**Headers:**
+```
+Authorization: Bearer <token>
+```
+
+**Response:**
+```json
+{
+  "id": "507f1f77bcf86cd799439011",
+  "name": "John Doe",
+  "email": "john@example.com",
+  "company": "Acme Inc",
+  "subscription": {
+    "plan": "professional",
+    "status": "active"
+  }
+}
+```
+
+---
+
+### Leads Management
+
+#### GET /api/leads
+Get all leads with optional filtering and pagination.
+
+**Query Parameters:**
+- `page` (number): Page number (default: 1)
+- `limit` (number): Results per page (default: 20, max: 100)
+- `classification` (string): Filter by classification (hot/warm/cold/unqualified)
+- `industry` (string): Filter by industry
+- `minScore` (number): Minimum score (0-100)
+- `sortBy` (string): Sort field (default: createdAt)
+- `order` (string): Sort order (asc/desc, default: desc)
+
+**Example:**
+```
+GET /api/leads?classification=hot&limit=10&sortBy=scoring.totalScore&order=desc
+```
+
+**Response:**
+```json
+{
+  "leads": [
+    {
+      "_id": "507f1f77bcf86cd799439011",
+      "company": {
+        "name": "TechCorp Inc",
+        "domain": "techcorp.com",
+        "industry": "technology",
+        "companySize": "enterprise"
+      },
+      "scoring": {
+        "totalScore": 87,
+        "classification": "hot",
+        "breakdown": {
+          "companySizeScore": 25,
+          "industryScore": 20,
+          "techStackScore": 13,
+          "buyingSignalsScore": 22,
+          "engagementScore": 7
+        }
+      },
+      "technologies": ["React", "Node.js", "AWS", "Kubernetes"],
+      "buyingSignals": [
+        {
+          "type": "demo_request",
+          "confidence": 1,
+          "detected": "2024-02-14T10:30:00.000Z"
+        }
+      ],
+      "createdAt": "2024-02-14T08:00:00.000Z",
+      "updatedAt": "2024-02-14T10:30:00.000Z"
+    }
+  ],
+  "pagination": {
+    "currentPage": 1,
+    "totalPages": 5,
+    "totalLeads": 87,
+    "limit": 20
+  }
+}
+```
+
+#### GET /api/leads/high-value
+Get high-value leads (hot classification with score > 80).
+
+**Response:**
+Same format as GET /api/leads
+
+#### POST /api/leads
+Create a new lead (protected).
+
+**Request Body:**
+```json
+{
+  "company": {
+    "name": "StartupXYZ",
+    "domain": "startupxyz.io",
+    "industry": "saas",
+    "companySize": "medium"
+  },
+  "technologies": ["React", "GraphQL", "AWS"],
+  "buyingSignals": [
+    {
+      "type": "pricing_inquiry",
+      "confidence": 0.8
+    }
+  ],
+  "engagement": {
+    "emailOpens": 5,
+    "emailClicks": 2,
+    "websiteVisits": 8
+  }
+}
+```
+
+**Response:**
+```json
+{
+  "_id": "507f1f77bcf86cd799439012",
+  "company": { ... },
+  "scoring": {
+    "totalScore": 72,
+    "classification": "warm",
+    "breakdown": { ... }
+  },
+  "createdAt": "2024-02-14T22:30:00.000Z"
+}
+```
+
+---
+
+### Web Scraping
+
+#### POST /api/scraping/company
+Scrape data from a single company website.
+
+**Request Body:**
+```json
+{
+  "domain": "stripe.com"
+}
+```
+
+**Response:**
+```json
+{
+  "domain": "stripe.com",
+  "companyName": "Stripe",
+  "technologies": ["React", "Node.js", "AWS", "Kubernetes"],
+  "socialProfiles": {
+    "twitter": "https://twitter.com/stripe",
+    "linkedin": "https://linkedin.com/company/stripe"
+  },
+  "metadata": {
+    "scrapedAt": "2024-02-14T22:30:00.000Z",
+    "success": true
+  }
+}
+```
+
+#### POST /api/scraping/bulk
+Bulk scrape multiple domains (max 10 per request).
+
+**Request Body:**
+```json
+{
+  "domains": ["stripe.com", "shopify.com", "salesforce.com"]
+}
+```
+
+**Response:**
+```json
+{
+  "results": [
+    {
+      "domain": "stripe.com",
+      "status": "success",
+      "data": { ... }
+    },
+    {
+      "domain": "shopify.com",
+      "status": "success",
+      "data": { ... }
+    },
+    {
+      "domain": "salesforce.com",
+      "status": "failed",
+      "error": "Timeout"
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "successful": 2,
+    "failed": 1
+  }
+}
+```
+
+#### GET /api/scraping/status
+Get scraping service status.
+
+**Response:**
+```json
+{
+  "status": "operational",
+  "activeJobs": 2,
+  "queuedJobs": 5,
+  "lastScraped": "2024-02-14T22:25:00.000Z"
+}
+```
+
+---
+
+### Payments (Stripe Integration)
+
+#### GET /api/payments/plans
+Get available pricing plans.
+
+**Response:**
+```json
+{
+  "plans": [
+    {
+      "id": "starter",
+      "name": "Starter",
+      "price": 29,
+      "currency": "USD",
+      "interval": "month",
+      "features": [
+        "100 leads per month",
+        "Basic lead scoring",
+        "Email support"
+      ]
+    },
+    {
+      "id": "professional",
+      "name": "Professional",
+      "price": 79,
+      "currency": "USD",
+      "interval": "month",
+      "features": [
+        "1,000 leads per month",
+        "Advanced lead scoring",
+        "Web scraping API",
+        "Priority support"
+      ]
+    },
+    {
+      "id": "enterprise",
+      "name": "Enterprise",
+      "price": 199,
+      "currency": "USD",
+      "interval": "month",
+      "features": [
+        "Unlimited leads",
+        "Custom scoring models",
+        "Dedicated account manager",
+        "24/7 support"
+      ]
+    }
+  ]
+}
+```
+
+#### POST /api/payments/checkout
+Create Stripe checkout session (protected).
+
+**Request Body:**
+```json
+{
+  "planId": "professional"
+}
+```
+
+**Response:**
+```json
+{
+  "sessionId": "cs_test_a1b2c3d4...",
+  "url": "https://checkout.stripe.com/pay/cs_test_a1b2c3d4..."
+}
+```
+
+#### GET /api/payments/checkout/:sessionId
+Verify checkout session status.
+
+**Response:**
+```json
+{
+  "status": "complete",
+  "subscription": {
+    "id": "sub_1234567890",
+    "plan": "professional",
+    "status": "active"
+  }
+}
+```
+
+#### POST /api/payments/portal
+Create customer portal session (protected).
+
+**Response:**
+```json
+{
+  "url": "https://billing.stripe.com/session/..."
+}
+```
+
+#### GET /api/payments/subscription
+Get current user subscription status (protected).
+
+**Response:**
+```json
+{
+  "subscription": {
+    "id": "sub_1234567890",
+    "plan": "professional",
+    "status": "active",
+    "currentPeriodEnd": "2024-03-14T22:30:00.000Z",
+    "cancelAtPeriodEnd": false
+  },
+  "usage": {
+    "leadsThisMonth": 234,
+    "leadsLimit": 1000,
+    "scrapingCallsThisMonth": 45,
+    "scrapingLimit": 500
+  }
+}
+```
+
+---
+
+## Error Responses
+
+All errors follow this format:
+
+```json
+{
+  "status": "error",
+  "message": "Error description",
+  "timestamp": "2024-02-14T22:30:00.000Z"
+}
+```
+
+### Common HTTP Status Codes
+
+- `200 OK` - Request successful
+- `201 Created` - Resource created successfully
+- `400 Bad Request` - Invalid request data
+- `401 Unauthorized` - Missing or invalid authentication
+- `403 Forbidden` - Insufficient permissions
+- `404 Not Found` - Resource not found
+- `429 Too Many Requests` - Rate limit exceeded
+- `500 Internal Server Error` - Server error
+
+### Validation Errors
+
+```json
+{
+  "error": "Validation failed",
+  "details": [
+    {
+      "field": "company.name",
+      "message": "Company name is required"
+    },
+    {
+      "field": "company.domain",
+      "message": "Invalid domain format"
+    }
+  ]
+}
+```
+
+---
+
+## Webhooks
+
+### Stripe Webhook
+
+**Endpoint:** `POST /api/payments/webhook`
+
+Receives Stripe events for subscription updates, payment failures, etc.
+
+**Headers:**
+```
+stripe-signature: <signature>
+```
+
+**Supported Events:**
+- `checkout.session.completed`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+- `invoice.payment_succeeded`
+- `invoice.payment_failed`
+
+---
+
+## Best Practices
+
+1. **Rate Limiting**: Respect rate limits to avoid 429 errors
+2. **Error Handling**: Always check response status codes
+3. **Authentication**: Include JWT token in all protected requests
+4. **Pagination**: Use pagination for large datasets
+5. **Filtering**: Apply filters to reduce response size
+6. **Caching**: Cache responses where appropriate
+7. **Webhooks**: Use webhooks for real-time updates
+
+---
+
+## SDKs & Libraries
+
+### JavaScript/Node.js Example
+
+```javascript
+const axios = require('axios');
+
+const client = axios.create({
+  baseURL: 'http://localhost:5000/api',
+  headers: {
+    'Authorization': `Bearer ${YOUR_TOKEN}`,
+    'Content-Type': 'application/json'
+  }
+});
+
+// Create a lead
+const lead = await client.post('/leads', {
+  company: {
+    name: 'Example Corp',
+    domain: 'example.com',
+    industry: 'technology',
+    companySize: 'medium'
+  },
+  technologies: ['React', 'AWS']
+});
+
+console.log('Lead created:', lead.data);
+```
+
+---
+
+For questions or support, contact: support@buyersense.com
