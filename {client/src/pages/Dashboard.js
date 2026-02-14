@@ -1,72 +1,61 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
 import LeadScrapeForm from '../components/LeadScrapeForm';
 import LeadTable from '../components/LeadTable';
+import { leadsAPI, authAPI } from '../services/api';
 
 function Dashboard() {
+  const navigate = useNavigate();
   const [leads, setLeads] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
 
   useEffect(() => {
+    // Check authentication
+    if (!authAPI.isAuthenticated()) {
+      navigate('/login');
+      return;
+    }
+    
     fetchDashboardData();
-  }, []);
+  }, [navigate]);
 
   const fetchDashboardData = async () => {
     setLoading(true);
+    setError(null);
+    
     try {
-      // Mock data for demo - replace with real API calls when backend is ready
-      await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate API delay
+      // Fetch all leads
+      const response = await leadsAPI.getLeads({ limit: 100 });
+      const fetchedLeads = response.data || response.leads || [];
       
-      const mockLeads = [
-        {
-          _id: '1',
-          company: { name: 'TechCorp Inc', domain: 'techcorp.com', industry: 'technology' },
-          scoring: { totalScore: 85, classification: 'hot' },
-          technologies: ['React', 'Node.js', 'AWS', 'Kubernetes'],
-          createdAt: new Date().toISOString()
-        },
-        {
-          _id: '2', 
-          company: { name: 'StartupXYZ', domain: 'startupxyz.io', industry: 'saas' },
-          scoring: { totalScore: 72, classification: 'warm' },
-          technologies: ['Python', 'Django', 'PostgreSQL', 'Redis'],
-          createdAt: new Date(Date.now() - 24*60*60*1000).toISOString()
-        },
-        {
-          _id: '3',
-          company: { name: 'BigEnterprise LLC', domain: 'bigenterprise.com', industry: 'finance' },
-          scoring: { totalScore: 45, classification: 'cold' },
-          technologies: ['Java', 'Spring', 'Oracle'],
-          createdAt: new Date(Date.now() - 2*24*60*60*1000).toISOString()
-        },
-        {
-          _id: '4',
-          company: { name: 'InnovaCorp', domain: 'innovacorp.com', industry: 'healthcare' },
-          scoring: { totalScore: 91, classification: 'hot' },
-          technologies: ['React', 'GraphQL', 'AWS', 'Docker', 'Stripe'],
-          createdAt: new Date(Date.now() - 3*24*60*60*1000).toISOString()
-        }
-      ];
-
-      const mockAnalytics = {
+      // Calculate analytics from fetched leads
+      const analytics = {
         summary: {
-          totalLeads: mockLeads.length,
-          hotLeads: mockLeads.filter(l => l.scoring.classification === 'hot').length,
-          warmLeads: mockLeads.filter(l => l.scoring.classification === 'warm').length,
-          coldLeads: mockLeads.filter(l => l.scoring.classification === 'cold').length,
-          unqualifiedLeads: mockLeads.filter(l => l.scoring.classification === 'unqualified').length,
-          averageScore: Math.round(
-            mockLeads.reduce((sum, l) => sum + l.scoring.totalScore, 0) / mockLeads.length
-          )
+          totalLeads: fetchedLeads.length,
+          hotLeads: fetchedLeads.filter(l => l.scoring?.classification === 'hot').length,
+          warmLeads: fetchedLeads.filter(l => l.scoring?.classification === 'warm').length,
+          coldLeads: fetchedLeads.filter(l => l.scoring?.classification === 'cold').length,
+          unqualifiedLeads: fetchedLeads.filter(l => l.scoring?.classification === 'unqualified').length,
+          averageScore: fetchedLeads.length > 0 
+            ? Math.round(fetchedLeads.reduce((sum, l) => sum + (l.scoring?.totalScore || 0), 0) / fetchedLeads.length)
+            : 0
         }
       };
 
-      setLeads(mockLeads);
-      setAnalytics(mockAnalytics);
+      setLeads(fetchedLeads);
+      setAnalytics(analytics);
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
+      setError(error.message || 'Failed to load dashboard data');
+      
+      // If unauthorized, redirect to login
+      if (error.message?.includes('401') || error.message?.includes('Unauthorized')) {
+        authAPI.logout();
+        navigate('/login');
+      }
     } finally {
       setLoading(false);
     }
@@ -77,8 +66,20 @@ function Dashboard() {
     fetchDashboardData(); // Refresh analytics
   };
 
+  const handleLogout = () => {
+    authAPI.logout();
+    navigate('/login');
+  };
+
   const renderOverview = () => (
     <div className="overview-tab">
+      {error && (
+        <div className="error-banner">
+          ⚠️ {error}
+          <button onClick={fetchDashboardData}>Retry</button>
+        </div>
+      )}
+      
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-number">{analytics?.summary.totalLeads || 0}</div>
@@ -101,16 +102,42 @@ function Dashboard() {
       <div className="recent-leads">
         <h3>🚀 Recent High-Value Leads</h3>
         <LeadTable 
-          leads={leads.filter(l => l.scoring.totalScore >= 70).slice(0, 3)} 
-          loading={loading} 
+          leads={leads.filter(l => (l.scoring?.totalScore || 0) >= 70).slice(0, 5)} 
+          loading={loading}
+          onRefresh={fetchDashboardData}
         />
       </div>
+
+      {leads.length === 0 && !loading && (
+        <div className="empty-state">
+          <h3>👋 Welcome to BuyerSense!</h3>
+          <p>You don't have any leads yet. Get started by:</p>
+          <ol>
+            <li>Click the "🕷️ Scrape Leads" tab</li>
+            <li>Enter a company domain (e.g., stripe.com)</li>
+            <li>Let our AI analyze and score the lead</li>
+          </ol>
+          <button onClick={() => setActiveTab('scraping')} className="cta-btn">
+            Start Scraping →
+          </button>
+        </div>
+      )}
     </div>
   );
 
   const renderLeads = () => (
     <div className="leads-tab">
-      <LeadTable leads={leads} loading={loading} />
+      {error && (
+        <div className="error-banner">
+          ⚠️ {error}
+          <button onClick={fetchDashboardData}>Retry</button>
+        </div>
+      )}
+      <LeadTable 
+        leads={leads} 
+        loading={loading}
+        onRefresh={fetchDashboardData}
+      />
     </div>
   );
 
@@ -125,19 +152,21 @@ function Dashboard() {
           <li>Company name will be auto-detected from website if left empty</li>
           <li>Industry and size help improve lead scoring accuracy</li>
           <li>Scraping takes 5-10 seconds per company</li>
+          <li>Rate limit: 50 scrapes per hour</li>
         </ul>
       </div>
     </div>
   );
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = authAPI.getCurrentUser() || {};
 
   return (
     <div className="dashboard">
       <div className="dashboard-header">
         <h1>🎯 BuyerSense Dashboard</h1>
         <div className="user-info">
-          Welcome back, {user.name || 'User'}!
+          <span>Welcome back, {user.name || 'User'}!</span>
+          <button onClick={handleLogout} className="logout-btn">Logout</button>
         </div>
       </div>
 
@@ -152,7 +181,7 @@ function Dashboard() {
           className={`tab-btn ${activeTab === 'leads' ? 'active' : ''}`}
           onClick={() => setActiveTab('leads')}
         >
-          📋 All Leads
+          📋 All Leads ({leads.length})
         </button>
         <button 
           className={`tab-btn ${activeTab === 'scraping' ? 'active' : ''}`}

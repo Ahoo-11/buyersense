@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import { scrapingAPI, leadsAPI } from '../services/api';
 
 function LeadScrapeForm({ onLeadCreated }) {
   const [formData, setFormData] = useState({
@@ -10,62 +10,68 @@ function LeadScrapeForm({ onLeadCreated }) {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   const handleChange = (e) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value
     });
+    setError('');
+    setSuccess('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSuccess('');
     setLoading(true);
 
     try {
       // Step 1: Scrape company data
-      const scrapeResponse = await axios.post(
-        '/api/scraping/company',
-        { domain: formData.domain },
-        {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
-        }
-      );
+      const scrapeResponse = await scrapingAPI.scrapeCompany(formData.domain);
 
       // Step 2: Create lead with scraped data
       const leadData = {
         company: {
-          name: formData.companyName || scrapeResponse.data.basicInfo?.title || formData.domain,
+          name: formData.companyName || scrapeResponse.data?.basicInfo?.title || formData.domain,
           domain: formData.domain,
           industry: formData.industry,
-          companySize: formData.companySize
+          companySize: formData.companySize,
+          website: `https://${formData.domain}`
         },
-        technologies: scrapeResponse.data.technologies || [],
-        signals: scrapeResponse.data.signals || []
+        technologies: scrapeResponse.data?.technologies || [],
+        signals: scrapeResponse.data?.signals || [],
+        socialProfiles: scrapeResponse.data?.socialProfiles || {},
+        contact: {
+          email: scrapeResponse.data?.contact?.email || '',
+          phone: scrapeResponse.data?.contact?.phone || ''
+        }
       };
 
-      const leadResponse = await axios.post(
-        '/api/leads',
-        leadData,
-        {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
-        }
-      );
+      const leadResponse = await leadsAPI.createLead(leadData);
 
-      // Reset form and notify parent
-      setFormData({ domain: '', companyName: '', industry: 'technology', companySize: 'medium' });
+      // Success!
+      const score = leadResponse.data?.scoring?.totalScore || leadResponse.scoring?.totalScore || 'N/A';
+      const classification = leadResponse.data?.scoring?.classification || leadResponse.scoring?.classification || 'unknown';
+      
+      setSuccess(`✅ Lead created! Score: ${score}/100 (${classification})`);
+      
+      // Reset form
+      setFormData({ 
+        domain: '', 
+        companyName: '', 
+        industry: 'technology', 
+        companySize: 'medium' 
+      });
+      
+      // Notify parent component
       if (onLeadCreated) {
-        onLeadCreated(leadResponse.data);
+        onLeadCreated(leadResponse.data || leadResponse);
       }
-
-      alert(`Lead created successfully! Score: ${leadResponse.data.scoring?.totalScore || 'N/A'}`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to scrape and create lead');
+      console.error('Scrape error:', err);
+      setError(err.message || 'Failed to scrape and create lead. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -75,7 +81,17 @@ function LeadScrapeForm({ onLeadCreated }) {
     <div className="lead-scrape-form">
       <h3>🕷️ Scrape New Lead</h3>
       
-      {error && <div className="error-message">{error}</div>}
+      {error && (
+        <div className="alert alert-error">
+          ⚠️ {error}
+        </div>
+      )}
+      
+      {success && (
+        <div className="alert alert-success">
+          {success}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit}>
         <div className="form-row">
@@ -89,7 +105,9 @@ function LeadScrapeForm({ onLeadCreated }) {
               onChange={handleChange}
               placeholder="example.com"
               required
+              disabled={loading}
             />
+            <small>Enter without "https://" or "www"</small>
           </div>
 
           <div className="form-group">
@@ -101,6 +119,7 @@ function LeadScrapeForm({ onLeadCreated }) {
               value={formData.companyName}
               onChange={handleChange}
               placeholder="Will be auto-detected if empty"
+              disabled={loading}
             />
           </div>
         </div>
@@ -113,6 +132,7 @@ function LeadScrapeForm({ onLeadCreated }) {
               name="industry"
               value={formData.industry}
               onChange={handleChange}
+              disabled={loading}
             >
               <option value="technology">Technology</option>
               <option value="saas">SaaS</option>
@@ -134,9 +154,10 @@ function LeadScrapeForm({ onLeadCreated }) {
               name="companySize"
               value={formData.companySize}
               onChange={handleChange}
+              disabled={loading}
             >
-              <option value="startup">Startup</option>
-              <option value="small">Small (1-50)</option>
+              <option value="startup">Startup (1-10)</option>
+              <option value="small">Small (11-50)</option>
               <option value="medium">Medium (51-200)</option>
               <option value="large">Large (201-1000)</option>
               <option value="enterprise">Enterprise (1000+)</option>
@@ -149,8 +170,14 @@ function LeadScrapeForm({ onLeadCreated }) {
           className="scrape-button"
           disabled={loading || !formData.domain}
         >
-          {loading ? '🔄 Scraping...' : '🕷️ Scrape & Score Lead'}
+          {loading ? '🔄 Scraping & Analyzing...' : '🕷️ Scrape & Score Lead'}
         </button>
+        
+        {loading && (
+          <div className="loading-info">
+            <p>⏳ This may take 5-10 seconds. Please wait...</p>
+          </div>
+        )}
       </form>
     </div>
   );
