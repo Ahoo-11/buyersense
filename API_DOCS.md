@@ -537,3 +537,240 @@ console.log('Lead created:', lead.data);
 ---
 
 For questions or support, contact: support@buyersense.com
+
+---
+
+## Export & Import Endpoints
+
+### Export Leads to CSV
+**GET** `/api/export/leads/csv`
+
+Export leads to CSV format with optional filtering.
+
+**Query Parameters:**
+- `status` - Filter by status (new/contacted/qualified/converted/lost)
+- `minScore` - Minimum lead score
+- `maxScore` - Maximum lead score
+
+**Response:** CSV file download
+
+---
+
+### Export Leads to JSON
+**GET** `/api/export/leads/json`
+
+Export leads to JSON format with optional filtering.
+
+**Query Parameters:**
+- `status` - Filter by status
+- `minScore` - Minimum lead score
+- `maxScore` - Maximum lead score
+
+**Response:**
+```json
+{
+  "exportDate": "2026-02-15T00:00:00.000Z",
+  "totalLeads": 150,
+  "leads": [...]
+}
+```
+
+---
+
+### Import Leads from CSV
+**POST** `/api/import/leads/csv`
+
+Import leads from a CSV file. Automatically scores imported leads and detects duplicates.
+
+**Request:** Multipart form data with file upload
+- Field name: `file`
+- File type: CSV
+
+**CSV Format:**
+```
+Company Name,Domain,Industry,Company Size,Contact Name,Contact Email,Contact Phone,Source,Buying Signals
+Acme Corp,acmecorp.com,Software,100-500,John Smith,john@acmecorp.com,555-0100,referral,"hiring engineers,tech blog"
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Import completed",
+  "summary": {
+    "totalRows": 100,
+    "successfulImports": 95,
+    "duplicates": 3,
+    "errors": 2
+  },
+  "insertedLeads": [...],
+  "duplicateDomains": ["example.com"],
+  "errors": [...]
+}
+```
+
+---
+
+### Download Import Template
+**GET** `/api/import/template/csv`
+
+Download a CSV template file for importing leads.
+
+**Response:** CSV template file
+
+---
+
+## Analytics Endpoints
+
+### Get Overview Analytics
+**GET** `/api/analytics/overview`
+
+Get comprehensive dashboard analytics including lead statistics, trends, and distributions.
+
+**Response:**
+```json
+{
+  "summary": {
+    "totalLeads": 1250,
+    "hotLeads": 85,
+    "warmLeads": 420,
+    "coldLeads": 745,
+    "averageScore": 62.5,
+    "conversionRate": 12.5
+  },
+  "leadsByStatus": {
+    "new": 400,
+    "contacted": 350,
+    "qualified": 200,
+    "converted": 150,
+    "lost": 150
+  },
+  "topIndustries": [
+    { "industry": "Software", "count": 450 },
+    { "industry": "E-commerce", "count": 320 }
+  ],
+  "topTechnologies": [
+    { "technology": "React", "count": 580 },
+    { "technology": "AWS", "count": 420 }
+  ],
+  "conversionFunnel": [
+    { "stage": "New Leads", "count": 400 },
+    { "stage": "Contacted", "count": 350 },
+    { "stage": "Qualified", "count": 200 },
+    { "stage": "Converted", "count": 150 }
+  ],
+  "leadsOverTime": [
+    { "date": "2026-01-15", "count": 12 },
+    { "date": "2026-01-16", "count": 8 }
+  ],
+  "companySizeDistribution": [
+    { "size": "1-50", "count": 300 },
+    { "size": "51-200", "count": 450 }
+  ]
+}
+```
+
+---
+
+### Get Scoring Distribution
+**GET** `/api/analytics/scoring-distribution`
+
+Get distribution of lead scores across different ranges.
+
+**Response:**
+```json
+{
+  "distribution": [
+    { "scoreRange": "0-20", "count": 150 },
+    { "scoreRange": "21-40", "count": 280 },
+    { "scoreRange": "41-60", "count": 420 },
+    { "scoreRange": "61-80", "count": 300 },
+    { "scoreRange": "81-100", "count": 100 }
+  ]
+}
+```
+
+---
+
+### Get Performance Metrics
+**GET** `/api/analytics/performance`
+
+Get performance metrics and trends over time.
+
+**Response:**
+```json
+{
+  "leadsThisMonth": 125,
+  "leadsLastMonth": 98,
+  "leadsThisWeek": 32,
+  "monthOverMonthGrowth": 27,
+  "totalConversions": 45,
+  "averageTimeToConversion": 14.5,
+  "conversionRate": 12.5
+}
+```
+
+---
+
+## Email Notifications
+
+BuyerSense includes automatic email notifications for important events:
+
+### Hot Lead Notifications
+Automatically sends email alerts when a hot lead (score > 75) is detected.
+
+**Configuration (.env):**
+```
+EMAIL_SERVICE=gmail
+EMAIL_USER=your-email@gmail.com
+EMAIL_PASSWORD=your-app-password
+EMAIL_FROM=noreply@buyersense.com
+```
+
+### Weekly Summary Emails
+Send weekly performance summaries to users (can be triggered manually or via cron job).
+
+---
+
+## Security Features
+
+All API endpoints include the following security measures:
+
+1. **JWT Authentication** - All protected routes require valid JWT token
+2. **Rate Limiting** - API requests limited to 100/15min per IP
+3. **Input Validation** - All inputs validated with express-validator
+4. **MongoDB Sanitization** - Protection against NoSQL injection
+5. **CORS Protection** - Configurable CORS policies
+6. **Helmet Security Headers** - Industry-standard security headers
+7. **XSS Protection** - Input sanitization prevents XSS attacks
+
+---
+
+## Error Handling
+
+All endpoints return consistent error responses:
+
+```json
+{
+  "message": "Error description",
+  "error": "Technical details (development only)",
+  "errors": [
+    {
+      "field": "email",
+      "message": "Invalid email format"
+    }
+  ]
+}
+```
+
+**Common HTTP Status Codes:**
+- `200` - Success
+- `201` - Created
+- `400` - Bad Request (validation error)
+- `401` - Unauthorized (missing/invalid token)
+- `403` - Forbidden
+- `404` - Not Found
+- `409` - Conflict (duplicate resource)
+- `429` - Too Many Requests (rate limit)
+- `500` - Internal Server Error
+
