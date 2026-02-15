@@ -59,6 +59,7 @@ app.use('/api/scraping', scrapingLimiter, scrapingRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/export', require('./server/routes/export'));
 app.use('/api/import', require('./server/routes/import'));
+app.use('/api/social', require('./server/routes/socialListening'));
 app.use('/api/analytics', require('./server/routes/analytics'));
 
 // Health check endpoint

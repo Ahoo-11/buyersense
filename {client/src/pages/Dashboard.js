@@ -4,6 +4,7 @@ import LeadScrapeForm from '../components/LeadScrapeForm';
 import LeadTable from '../components/LeadTable';
 import ExportLeads from '../components/ExportLeads';
 import ImportLeads from '../components/ImportLeads';
+import SocialListening from '../components/SocialListening';
 import { leadsAPI, authAPI } from '../services/api';
 
 function Dashboard() {
