@@ -124,11 +124,19 @@ process.on('SIGINT', () => {
   });
 });
 
-// Start server
-const server = app.listen(PORT, () => {
+// Initialize WebSocket service
+const websocketService = require('./server/services/websocket');
+
+// Start server with WebSocket support
+const http = require('http');
+const server = http.createServer(app);
+websocketService.initialize(server);
+
+server.listen(PORT, () => {
   console.log(`🚀 BuyerSense server running on port ${PORT}`);
-  console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`); 
   console.log(`🔒 Security: Rate limiting & sanitization enabled`);
+  console.log(`🔌 WebSocket: Real-time updates enabled`);
 });
 
 // Handle unhandled promise rejections
