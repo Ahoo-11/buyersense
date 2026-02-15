@@ -1,269 +1,224 @@
 /**
- * WebSocket Service
- * Real-time communication for dashboard updates
+ * WebSocket Service for Real-Time Dashboard Updates
+ * 
+ * Provides live notifications for:
+ * - New lead creation
+ * - Lead score updates
+ * - Social signal detection
+ * - Import/export completions
+ * - System alerts
  */
 
-const { Server } = require('socket.io');
+const WebSocket = require('ws');
+const jwt = require('jsonwebtoken');
 
 class WebSocketService {
   constructor() {
-    this.io = null;
-    this.clients = new Map(); // userId -> Set of socket IDs
+    this.wss = null;
+    this.clients = new Map(); // userId -> WebSocket connection
   }
 
   /**
    * Initialize WebSocket server
-   * @param {http.Server} httpServer - HTTP server instance
+   * @param {http.Server} server - HTTP server instance
    */
-  initialize(httpServer) {
-    this.io = new Server(httpServer, {
-      cors: {
-        origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-        methods: ['GET', 'POST'],
-        credentials: true
-      },
-      pingTimeout: 60000,
-      pingInterval: 25000
+  initialize(server) {
+    this.wss = new WebSocket.Server({ server, path: '/ws' });
+
+    this.wss.on('connection', (ws, req) => {
+      this.handleConnection(ws, req);
     });
 
-    this.setupEventHandlers();
-    console.log('✅ WebSocket server initialized');
+    console.log('✅ WebSocket server initialized on /ws');
   }
 
   /**
-   * Setup socket event handlers
+   * Handle new WebSocket connection
    */
-  setupEventHandlers() {
-    this.io.on('connection', (socket) => {
-      console.log(`🔌 Client connected: ${socket.id}`);
+  handleConnection(ws, req) {
+    let userId = null;
 
-      // Authenticate user
-      socket.on('authenticate', (data) => {
-        const { userId } = data;
-        if (userId) {
-          // Store mapping
-          if (!this.clients.has(userId)) {
-            this.clients.set(userId, new Set());
-          }
-          this.clients.get(userId).add(socket.id);
-          socket.userId = userId;
-          
-          socket.emit('authenticated', { success: true, socketId: socket.id });
-          console.log(`✅ User authenticated: ${userId} (${socket.id})`);
+    ws.on('message', (message) => {
+      try {
+        const data = JSON.parse(message);
+
+        // Authenticate connection
+        if (data.type === 'auth' && data.token) {
+          const decoded = jwt.verify(
+            data.token,
+            process.env.JWT_SECRET || 'your-secret-key'
+          );
+          userId = decoded.userId;
+          this.clients.set(userId, ws);
+
+          ws.send(JSON.stringify({
+            type: 'auth_success',
+            message: 'WebSocket authenticated'
+          }));
+
+          console.log(`✅ WebSocket authenticated for user: ${userId}`);
         }
-      });
-
-      // Join rooms
-      socket.on('join_room', (room) => {
-        socket.join(room);
-        console.log(`📍 Socket ${socket.id} joined room: ${room}`);
-      });
-
-      // Leave rooms
-      socket.on('leave_room', (room) => {
-        socket.leave(room);
-        console.log(`📤 Socket ${socket.id} left room: ${room}`);
-      });
-
-      // Disconnect
-      socket.on('disconnect', () => {
-        console.log(`🔌 Client disconnected: ${socket.id}`);
-        
-        // Remove from clients map
-        if (socket.userId && this.clients.has(socket.userId)) {
-          const userSockets = this.clients.get(socket.userId);
-          userSockets.delete(socket.id);
-          if (userSockets.size === 0) {
-            this.clients.delete(socket.userId);
-          }
-        }
-      });
-
-      // Heartbeat
-      socket.on('ping', () => {
-        socket.emit('pong', { timestamp: Date.now() });
-      });
+      } catch (error) {
+        console.error('WebSocket message error:', error.message);
+        ws.send(JSON.stringify({
+          type: 'error',
+          message: 'Invalid message format'
+        }));
+      }
     });
+
+    ws.on('close', () => {
+      if (userId) {
+        this.clients.delete(userId);
+        console.log(`❌ WebSocket disconnected for user: ${userId}`);
+      }
+    });
+
+    ws.on('error', (error) => {
+      console.error('WebSocket error:', error.message);
+    });
+
+    // Send welcome message
+    ws.send(JSON.stringify({
+      type: 'connected',
+      message: 'WebSocket connection established. Please authenticate.'
+    }));
   }
 
   /**
-   * Broadcast event to all connected clients
-   * @param {string} event - Event name
-   * @param {*} data - Event data
-   */
-  broadcast(event, data) {
-    if (!this.io) {
-      console.warn('⚠️ WebSocket not initialized');
-      return;
-    }
-    
-    this.io.emit(event, data);
-    console.log(`📢 Broadcast: ${event}`, data);
-  }
-
-  /**
-   * Send event to specific user
+   * Send message to specific user
    * @param {string} userId - User ID
-   * @param {string} event - Event name
-   * @param {*} data - Event data
+   * @param {object} data - Data to send
    */
-  sendToUser(userId, event, data) {
-    if (!this.io || !this.clients.has(userId)) {
-      console.warn(`⚠️ User ${userId} not connected`);
-      return;
+  sendToUser(userId, data) {
+    const ws = this.clients.get(userId);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(data));
+      return true;
     }
+    return false;
+  }
 
-    const socketIds = this.clients.get(userId);
-    socketIds.forEach(socketId => {
-      this.io.to(socketId).emit(event, data);
+  /**
+   * Broadcast message to all connected clients
+   * @param {object} data - Data to broadcast
+   */
+  broadcast(data) {
+    let sent = 0;
+    this.clients.forEach((ws) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(data));
+        sent++;
+      }
     });
-    
-    console.log(`📤 Sent to user ${userId}: ${event}`, data);
+    return sent;
   }
 
   /**
-   * Send event to specific room
-   * @param {string} room - Room name
-   * @param {string} event - Event name
-   * @param {*} data - Event data
+   * Notify user of new lead
    */
-  sendToRoom(room, event, data) {
-    if (!this.io) {
-      console.warn('⚠️ WebSocket not initialized');
-      return;
-    }
-
-    this.io.to(room).emit(event, data);
-    console.log(`📤 Sent to room ${room}: ${event}`, data);
+  notifyNewLead(userId, lead) {
+    return this.sendToUser(userId, {
+      type: 'lead.created',
+      data: {
+        id: lead._id,
+        name: lead.name,
+        company: lead.company,
+        score: lead.score,
+        classification: lead.classification,
+        createdAt: lead.createdAt
+      },
+      timestamp: new Date().toISOString()
+    });
   }
 
   /**
-   * Notify new lead created
-   * @param {Object} lead - Lead object
-   * @param {string} userId - User ID (optional)
+   * Notify user of lead score update
    */
-  notifyNewLead(lead, userId = null) {
-    const data = {
-      id: lead._id || lead.id,
-      company: lead.company,
-      score: lead.score,
-      classification: lead.classification,
-      source: lead.source,
-      createdAt: lead.createdAt,
-      timestamp: Date.now()
-    };
-
-    if (userId) {
-      this.sendToUser(userId, 'lead:created', data);
-    } else {
-      this.broadcast('lead:created', data);
-    }
+  notifyScoreUpdate(userId, leadId, oldScore, newScore) {
+    return this.sendToUser(userId, {
+      type: 'lead.score_updated',
+      data: {
+        leadId,
+        oldScore,
+        newScore,
+        change: newScore - oldScore
+      },
+      timestamp: new Date().toISOString()
+    });
   }
 
   /**
-   * Notify lead score updated
-   * @param {Object} lead - Lead object
-   * @param {number} oldScore - Previous score
-   * @param {string} userId - User ID (optional)
+   * Notify user of high-intent social signals
    */
-  notifyScoreUpdate(lead, oldScore, userId = null) {
-    const data = {
-      id: lead._id || lead.id,
-      company: lead.company,
-      score: lead.score,
-      oldScore,
-      classification: lead.classification,
-      timestamp: Date.now()
-    };
-
-    if (userId) {
-      this.sendToUser(userId, 'lead:score_updated', data);
-    } else {
-      this.broadcast('lead:score_updated', data);
-    }
+  notifyHighIntentSignals(userId, signals) {
+    return this.sendToUser(userId, {
+      type: 'signals.high_intent',
+      data: {
+        count: signals.length,
+        signals: signals.slice(0, 5), // Top 5
+        totalScore: signals.reduce((sum, s) => sum + (s.intentScore || 0), 0)
+      },
+      timestamp: new Date().toISOString()
+    });
   }
 
   /**
-   * Notify high-intent social signals detected
-   * @param {Array} signals - Array of social signals
-   * @param {string} userId - User ID (optional)
+   * Notify user of import completion
    */
-  notifyHighIntentSignals(signals, userId = null) {
-    const data = {
-      count: signals.length,
-      signals: signals.slice(0, 5).map(s => ({
-        platform: s.platform,
-        content: s.content?.substring(0, 200),
-        intentScore: s.intentScore,
-        author: s.author,
-        url: s.url
-      })),
-      timestamp: Date.now()
-    };
-
-    if (userId) {
-      this.sendToUser(userId, 'signals:high_intent', data);
-    } else {
-      this.broadcast('signals:high_intent', data);
-    }
+  notifyImportComplete(userId, stats) {
+    return this.sendToUser(userId, {
+      type: 'import.complete',
+      data: {
+        imported: stats.imported,
+        duplicates: stats.duplicates,
+        errors: stats.errors
+      },
+      timestamp: new Date().toISOString()
+    });
   }
 
   /**
-   * Notify analytics update
-   * @param {Object} analytics - Analytics data
-   * @param {string} userId - User ID (optional)
+   * Notify user of export completion
    */
-  notifyAnalyticsUpdate(analytics, userId = null) {
-    const data = {
-      ...analytics,
-      timestamp: Date.now()
-    };
-
-    if (userId) {
-      this.sendToUser(userId, 'analytics:updated', data);
-    } else {
-      this.broadcast('analytics:updated', data);
-    }
+  notifyExportComplete(userId, filename, count) {
+    return this.sendToUser(userId, {
+      type: 'export.complete',
+      data: {
+        filename,
+        count,
+        downloadUrl: `/api/export/download/${filename}`
+      },
+      timestamp: new Date().toISOString()
+    });
   }
 
   /**
-   * Notify enrichment completed
-   * @param {Object} result - Enrichment result
-   * @param {string} userId - User ID (optional)
+   * Send system alert to user
    */
-  notifyEnrichmentComplete(result, userId = null) {
-    const data = {
-      leadId: result.leadId,
-      enrichedFields: result.enrichedFields,
-      timestamp: Date.now()
-    };
-
-    if (userId) {
-      this.sendToUser(userId, 'enrichment:complete', data);
-    } else {
-      this.broadcast('enrichment:complete', data);
-    }
+  sendAlert(userId, message, severity = 'info') {
+    return this.sendToUser(userId, {
+      type: 'alert',
+      data: {
+        message,
+        severity // 'info', 'warning', 'error', 'success'
+      },
+      timestamp: new Date().toISOString()
+    });
   }
 
   /**
-   * Get connection statistics
-   * @returns {Object} Connection stats
+   * Get connection stats
    */
   getStats() {
-    if (!this.io) {
-      return { connected: 0, users: 0 };
-    }
-
     return {
-      connected: this.io.sockets.sockets.size,
-      users: this.clients.size,
-      rooms: Array.from(this.io.sockets.adapter.rooms.keys())
-        .filter(room => !this.io.sockets.sockets.has(room)) // Filter out socket IDs
+      totalConnections: this.clients.size,
+      connectedUsers: Array.from(this.clients.keys())
     };
   }
 }
 
 // Singleton instance
-const websocketService = new WebSocketService();
+const wsService = new WebSocketService();
 
-module.exports = websocketService;
+module.exports = wsService;
