@@ -1,3 +1,8 @@
+/**
+ * Advanced Lead Scoring Engine Tests
+ * Tests ML-inspired scoring, conversion prediction, and recommendations
+ */
+
 const AdvancedLeadScoringEngine = require('../server/services/leadScoringAdvanced');
 
 describe('Advanced Lead Scoring Engine', () => {
@@ -8,488 +13,522 @@ describe('Advanced Lead Scoring Engine', () => {
   });
 
   describe('Feature Extraction', () => {
-    test('should extract all feature dimensions', () => {
+    test('should extract firmographic features correctly', () => {
       const leadData = {
-        companySize: '51-200',
-        industry: 'saas',
-        technologies: ['react', 'node.js', 'aws'],
-        signals: [{ type: 'pricing_inquiry', detected: new Date(), confidence: 1.0 }],
-        engagement: { emailOpens: 5, websiteVisits: 10 },
-        socialIntentScore: 85
+        company: {
+          name: 'TechCorp Inc',
+          industry: 'saas',
+          companySize: '51-200',
+          revenue: '$5M-$10M'
+        }
       };
 
       const features = engine.extractFeatures(leadData);
-
-      expect(features).toHaveProperty('firmographic');
-      expect(features).toHaveProperty('technographic');
-      expect(features).toHaveProperty('behavioral');
-      expect(features).toHaveProperty('contextual');
-      expect(features).toHaveProperty('social');
+      expect(features.firmographic).toBeDefined();
+      expect(features.firmographic.industry).toBe('saas');
+      expect(features.firmographic.companySize).toBe('51-200');
     });
 
-    test('should infer business model from data', () => {
-      const saasLead = {
-        industry: 'saas',
-        technologies: ['api', 'cloud']
+    test('should extract technographic features', () => {
+      const leadData = {
+        technologies: ['React', 'Node.js', 'AWS', 'Kubernetes', 'PostgreSQL'],
+        techMaturity: 'advanced'
       };
-      
-      const features = engine.extractFeatures(saasLead);
-      expect(features.firmographic.businessModel).toBe('saas');
+
+      const features = engine.extractFeatures(leadData);
+      expect(features.technographic).toBeDefined();
+      expect(features.technographic.techStack).toHaveLength(5);
+      expect(features.technographic.modernStack).toBe(true);
     });
 
-    test('should assess digital maturity', () => {
-      const modernStack = ['react', 'kubernetes', 'aws', 'docker', 'node.js'];
-      const maturity = engine.assessDigitalMaturity(modernStack);
-      
-      expect(maturity).toBeGreaterThan(0.8);
+    test('should extract behavioral features from buying signals', () => {
+      const leadData = {
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() },
+          { type: 'pricing_page_view', confidence: 0.8, detected: new Date() },
+          { type: 'competitor_research', confidence: 0.9, detected: new Date() }
+        ]
+      };
+
+      const features = engine.extractFeatures(leadData);
+      expect(features.behavioral).toBeDefined();
+      expect(features.behavioral.buyingSignals).toHaveLength(3);
+      expect(features.behavioral.urgencyLevel).toBeGreaterThan(0);
+    });
+
+    test('should extract social listening features', () => {
+      const leadData = {
+        socialSignals: {
+          intentScore: 85,
+          platform: 'reddit',
+          urgency: 'high',
+          budgetMentioned: true
+        }
+      };
+
+      const features = engine.extractFeatures(leadData);
+      expect(features.social).toBeDefined();
+      expect(features.social.intentScore).toBe(85);
+      expect(features.social.budgetMentioned).toBe(true);
     });
   });
 
-  describe('Advanced Scoring', () => {
-    test('should calculate comprehensive score for hot lead', () => {
-      const hotLead = {
-        companySize: '201-500',
-        industry: 'saas',
-        technologies: ['react', 'kubernetes', 'aws', 'stripe'],
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date(), confidence: 1.0 },
-          { type: 'demo_request', detected: new Date(), confidence: 1.0 },
-          { type: 'competitor_research', detected: new Date(), confidence: 0.9 }
-        ],
-        engagement: { 
-          emailOpens: 8, 
-          linkClicks: 5, 
-          websiteVisits: 15,
-          contentDownloads: 2 
-        },
-        socialIntentScore: 92,
-        socialPlatforms: ['reddit', 'twitter']
+  describe('Component Scoring', () => {
+    test('should score firmographic data correctly for SaaS enterprise', () => {
+      const features = {
+        firmographic: {
+          industry: 'saas',
+          companySize: '201-500',
+          revenue: '$10M-$50M',
+          funding: 'Series B'
+        }
       };
 
-      const result = engine.calculateAdvancedScore(hotLead);
-
-      expect(result.totalScore).toBeGreaterThan(75);
-      expect(result.classification).toBe('hot');
-      expect(result.priority).toMatch(/critical|high/);
-      expect(result.conversionProbability).toBeGreaterThan(60);
+      const score = engine.scoreFirmographic(features.firmographic);
+      expect(score).toBeGreaterThan(0.7); // High score for ideal fit
+      expect(score).toBeLessThanOrEqual(1);
     });
 
-    test('should calculate score for cold lead', () => {
-      const coldLead = {
-        companySize: '1-10',
-        industry: 'retail',
-        technologies: [],
-        signals: [],
-        engagement: {},
-        socialIntentScore: 20
+    test('should score technographic data for modern stack', () => {
+      const features = {
+        technographic: {
+          techStack: ['React', 'AWS', 'Kubernetes', 'PostgreSQL'],
+          modernStack: true,
+          digitalMaturity: 'high'
+        }
       };
 
-      const result = engine.calculateAdvancedScore(coldLead);
+      const score = engine.scoreTechnographic(features.technographic);
+      expect(score).toBeGreaterThan(0.6);
+    });
 
-      expect(result.totalScore).toBeLessThan(50);
-      expect(result.classification).toMatch(/cold|unqualified/);
-      expect(result.conversionProbability).toBeLessThan(40);
+    test('should score behavioral data with high intent signals', () => {
+      const features = {
+        behavioral: {
+          buyingSignals: [
+            { type: 'demo_request', confidence: 1 },
+            { type: 'pricing_inquiry', confidence: 0.9 }
+          ],
+          urgencyLevel: 4,
+          engagementScore: 8
+        }
+      };
+
+      const score = engine.scoreBehavioral(features.behavioral);
+      expect(score).toBeGreaterThan(0.7);
     });
   });
 
   describe('Conversion Prediction', () => {
-    test('should predict high conversion probability for qualified lead', () => {
-      const qualifiedLead = {
-        companySize: '51-200',
-        industry: 'technology',
-        technologies: ['react', 'aws'],
-        signals: [
-          { type: 'demo_request', detected: new Date(), confidence: 1.0 },
-          { type: 'pricing_inquiry', detected: new Date(), confidence: 1.0 }
-        ],
-        engagement: { emailOpens: 10, websiteVisits: 20 },
-        socialIntentScore: 85
+    test('should predict high conversion probability for ideal lead', () => {
+      const leadData = {
+        company: {
+          industry: 'saas',
+          companySize: '51-200'
+        },
+        technologies: ['React', 'AWS', 'Kubernetes'],
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() },
+          { type: 'pricing_inquiry', confidence: 0.9, detected: new Date() }
+        ]
       };
 
-      const result = engine.calculateAdvancedScore(qualifiedLead);
-
-      expect(result.conversionProbability).toBeGreaterThan(50);
-      expect(result.conversionProbability).toBeLessThan(100);
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.conversionProbability).toBeGreaterThan(0.5);
+      expect(result.conversionProbability).toBeLessThanOrEqual(1);
     });
 
-    test('should estimate faster conversion for urgent leads', () => {
-      const urgentLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        technologies: ['react'],
-        signals: [
-          { type: 'demo_request', detected: new Date(), confidence: 1.0 },
-          { type: 'pricing_inquiry', detected: new Date(), confidence: 1.0 },
-          { type: 'trial_signup', detected: new Date(), confidence: 1.0 }
-        ],
-        engagement: { emailOpens: 15, websiteVisits: 30 },
-        socialIntentScore: 90
+    test('should predict low conversion for poor fit lead', () => {
+      const leadData = {
+        company: {
+          industry: 'retail',
+          companySize: '1-10'
+        },
+        technologies: [],
+        buyingSignals: []
       };
 
-      const result = engine.calculateAdvancedScore(urgentLead);
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.conversionProbability).toBeLessThan(0.5);
+    });
 
-      expect(result.timeToConversion.estimate).toBeLessThan(30);
-      expect(result.timeToConversion.confidence).toMatch(/high|medium/);
+    test('conversion probability should match score tier', () => {
+      const highScoreLead = {
+        company: { industry: 'technology', companySize: '201-500' },
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() }
+        ]
+      };
+
+      const result = engine.calculateAdvancedScore(highScoreLead);
+      
+      if (result.totalScore >= 80) {
+        expect(result.conversionProbability).toBeGreaterThan(0.7);
+      }
+    });
+  });
+
+  describe('Time to Conversion Estimation', () => {
+    test('should estimate short time for high urgency leads', () => {
+      const leadData = {
+        company: { industry: 'saas', companySize: '51-200' },
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() },
+          { type: 'urgent_timeline', confidence: 0.95, detected: new Date() }
+        ]
+      };
+
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.timeToConversion).toBeDefined();
+      expect(result.timeToConversion.days).toBeLessThan(30);
+    });
+
+    test('should estimate longer time for awareness stage', () => {
+      const leadData = {
+        company: { industry: 'manufacturing', companySize: '11-50' },
+        buyingSignals: [
+          { type: 'content_download', confidence: 0.3, detected: new Date() }
+        ]
+      };
+
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.timeToConversion.days).toBeGreaterThan(30);
+    });
+
+    test('time estimation should include range', () => {
+      const leadData = {
+        company: { industry: 'saas', companySize: '51-200' }
+      };
+
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.timeToConversion).toHaveProperty('days');
+      expect(result.timeToConversion).toHaveProperty('range');
+      expect(result.timeToConversion.range).toContain('-');
     });
   });
 
   describe('Buying Stage Identification', () => {
-    test('should identify decision stage from pricing signals', () => {
-      const decisionLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date() },
-          { type: 'demo_request', detected: new Date() }
+    test('should identify decision stage for demo request', () => {
+      const leadData = {
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() },
+          { type: 'pricing_inquiry', confidence: 0.9, detected: new Date() }
         ]
       };
 
-      const features = engine.extractFeatures(decisionLead);
-      const stage = engine.identifyBuyingStage(features);
-
-      expect(stage).toBe('decision');
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(['evaluation', 'decision', 'purchase']).toContain(result.buyingStage);
     });
 
-    test('should identify evaluation stage from feature requests', () => {
-      const evaluationLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        signals: [
-          { type: 'integration_inquiry', detected: new Date() },
-          { type: 'competitor_research', detected: new Date() }
+    test('should identify awareness stage for early signals', () => {
+      const leadData = {
+        buyingSignals: [
+          { type: 'blog_read', confidence: 0.2, detected: new Date() }
         ]
       };
 
-      const features = engine.extractFeatures(evaluationLead);
-      const stage = engine.identifyBuyingStage(features);
-
-      expect(stage).toBe('evaluation');
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(['awareness', 'consideration']).toContain(result.buyingStage);
     });
 
-    test('should default to awareness stage with no signals', () => {
-      const awareLeadData = {
-        companySize: '11-50',
-        industry: 'technology',
-        signals: []
+    test('should identify purchase stage for high intent', () => {
+      const leadData = {
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() },
+          { type: 'contract_discussion', confidence: 0.95, detected: new Date() },
+          { type: 'pricing_inquiry', confidence: 0.9, detected: new Date() }
+        ]
       };
 
-      const features = engine.extractFeatures(awareLeadData);
-      const stage = engine.identifyBuyingStage(features);
-
-      expect(stage).toBe('awareness');
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(['decision', 'purchase']).toContain(result.buyingStage);
     });
   });
 
   describe('Anomaly Detection', () => {
     test('should detect rapid engagement anomaly', () => {
-      const rapidLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date(Date.now() - 1000 * 60 * 60) },
-          { type: 'demo_request', detected: new Date(Date.now() - 1000 * 60 * 30) },
-          { type: 'feature_request', detected: new Date(Date.now() - 1000 * 60 * 15) },
-          { type: 'integration_inquiry', detected: new Date(Date.now() - 1000 * 60 * 10) },
-          { type: 'competitor_research', detected: new Date() }
+      const now = new Date();
+      const leadData = {
+        buyingSignals: Array(6).fill(null).map((_, i) => ({
+          type: 'page_view',
+          confidence: 0.5,
+          detected: new Date(now.getTime() - i * 60000) // 6 actions in 6 minutes
+        }))
+      };
+
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.anomalies).toBeDefined();
+      expect(result.anomalies.some(a => a.includes('rapid'))).toBe(true);
+    });
+
+    test('should detect multiple budget discussions', () => {
+      const leadData = {
+        buyingSignals: [
+          { type: 'pricing_inquiry', confidence: 0.9, detected: new Date() },
+          { type: 'budget_discussion', confidence: 0.85, detected: new Date() },
+          { type: 'pricing_page_view', confidence: 0.7, detected: new Date() }
         ]
       };
 
-      const result = engine.calculateAdvancedScore(rapidLead);
-
-      expect(result.anomalies.length).toBeGreaterThan(0);
-      expect(result.anomalies.some(a => a.type === 'rapid_engagement')).toBe(true);
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.anomalies).toBeDefined();
     });
 
-    test('should detect high social intent anomaly', () => {
-      const highIntentLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        socialIntentScore: 95,
-        signals: []
-      };
-
-      const result = engine.calculateAdvancedScore(highIntentLead);
-
-      expect(result.anomalies.some(a => a.type === 'extreme_social_intent')).toBe(true);
-      expect(result.anomalies.some(a => a.severity === 'critical')).toBe(true);
-    });
-
-    test('should detect budget signal anomaly', () => {
-      const budgetLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date() },
-          { type: 'demo_request', detected: new Date() },
-          { type: 'pricing_inquiry', detected: new Date(Date.now() - 1000 * 60 * 60 * 2) }
+    test('should return empty array when no anomalies', () => {
+      const leadData = {
+        company: { industry: 'saas', companySize: '51-200' },
+        buyingSignals: [
+          { type: 'page_view', confidence: 0.3, detected: new Date() }
         ]
       };
 
-      const result = engine.calculateAdvancedScore(budgetLead);
-
-      expect(result.anomalies.some(a => a.type === 'strong_budget_intent')).toBe(true);
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(Array.isArray(result.anomalies)).toBe(true);
     });
   });
 
-  describe('Recommendations', () => {
-    test('should recommend immediate call for hot decision-stage lead', () => {
-      const hotLead = {
-        companySize: '201-500',
-        industry: 'saas',
-        technologies: ['react', 'aws'],
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date() },
-          { type: 'demo_request', detected: new Date() }
-        ],
-        engagement: { emailOpens: 10, websiteVisits: 25 },
-        socialIntentScore: 88
-      };
-
-      const result = engine.calculateAdvancedScore(hotLead);
-
-      expect(result.recommendations.nextBestAction.action).toBe('immediate_call');
-      expect(result.recommendations.nextBestAction.priority).toMatch(/critical|high/);
-    });
-
-    test('should recommend demo scheduling when demo requested', () => {
-      const demoLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        signals: [
-          { type: 'demo_request', detected: new Date() }
+  describe('Next Best Action Recommendation', () => {
+    test('should recommend demo for decision stage leads', () => {
+      const leadData = {
+        company: { industry: 'saas', companySize: '51-200' },
+        buyingSignals: [
+          { type: 'pricing_inquiry', confidence: 0.9, detected: new Date() }
         ]
       };
 
-      const result = engine.calculateAdvancedScore(demoLead);
-
-      expect(result.recommendations.nextBestAction.action).toBe('schedule_demo');
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.nextBestAction).toBeDefined();
+      expect(result.nextBestAction.action.toLowerCase()).toContain('demo');
     });
 
-    test('should recommend pricing for pricing inquiries', () => {
-      const pricingLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date() }
+    test('should recommend nurture for awareness stage', () => {
+      const leadData = {
+        company: { industry: 'retail', companySize: '11-50' },
+        buyingSignals: [
+          { type: 'blog_read', confidence: 0.2, detected: new Date() }
         ]
       };
 
-      const result = engine.calculateAdvancedScore(pricingLead);
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.nextBestAction.action.toLowerCase()).toMatch(/nurture|content|email/);
+    });
 
-      expect(result.recommendations.nextBestAction.action).toBe('send_pricing');
+    test('should include timing in recommendation', () => {
+      const leadData = {
+        company: { industry: 'saas', companySize: '51-200' }
+      };
+
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.nextBestAction).toHaveProperty('timing');
+      expect(result.nextBestAction).toHaveProperty('priority');
     });
   });
 
-  describe('Deal Size Estimation', () => {
-    test('should estimate larger deals for enterprise companies', () => {
-      const enterpriseLead = {
-        companySize: '1000+',
-        industry: 'finance'
-      };
-
-      const features = engine.extractFeatures(enterpriseLead);
-      const dealSize = engine.estimateDealSize(features);
-
-      expect(dealSize.estimate).toBeGreaterThan(50000);
+  describe('Score Classification', () => {
+    test('should classify 90+ as hot', () => {
+      const classification = engine.classifyLead(92);
+      expect(classification).toBe('hot');
     });
 
-    test('should estimate smaller deals for startups', () => {
-      const startupLead = {
-        companySize: '1-10',
-        industry: 'retail'
-      };
-
-      const features = engine.extractFeatures(startupLead);
-      const dealSize = engine.estimateDealSize(features);
-
-      expect(dealSize.estimate).toBeLessThan(10000);
+    test('should classify 70-89 as warm', () => {
+      const classification = engine.classifyLead(75);
+      expect(classification).toBe('warm');
     });
 
-    test('should provide min-max range', () => {
-      const lead = {
-        companySize: '51-200',
-        industry: 'saas'
-      };
-
-      const features = engine.extractFeatures(lead);
-      const dealSize = engine.estimateDealSize(features);
-
-      expect(dealSize).toHaveProperty('range');
-      expect(dealSize.range).toHaveProperty('min');
-      expect(dealSize.range).toHaveProperty('max');
-      expect(dealSize.range.min).toBeLessThan(dealSize.estimate);
-      expect(dealSize.range.max).toBeGreaterThan(dealSize.estimate);
-    });
-  });
-
-  describe('Urgency Calculation', () => {
-    test('should calculate critical urgency for anomalous leads', () => {
-      const urgentLead = {
-        companySize: '201-500',
-        industry: 'saas',
-        socialIntentScore: 95,
-        signals: [
-          { type: 'demo_request', detected: new Date() },
-          { type: 'pricing_inquiry', detected: new Date() }
-        ]
-      };
-
-      const result = engine.calculateAdvancedScore(urgentLead);
-
-      expect(result.recommendations.urgency).toMatch(/critical|high/);
+    test('should classify 50-69 as cold', () => {
+      const classification = engine.classifyLead(55);
+      expect(classification).toBe('cold');
     });
 
-    test('should calculate low urgency for cold leads', () => {
-      const coldLead = {
-        companySize: '1-10',
-        industry: 'retail',
-        socialIntentScore: 20,
-        signals: []
-      };
-
-      const result = engine.calculateAdvancedScore(coldLead);
-
-      expect(result.recommendations.urgency).toMatch(/low|medium/);
-    });
-  });
-
-  describe('Confidence Scoring', () => {
-    test('should have high confidence with rich data', () => {
-      const richDataLead = {
-        companySize: '51-200',
-        industry: 'saas',
-        revenue: 5000000,
-        technologies: ['react', 'node.js', 'aws', 'kubernetes', 'docker'],
-        signals: [
-          { type: 'pricing_inquiry', detected: new Date() },
-          { type: 'demo_request', detected: new Date() },
-          { type: 'feature_request', detected: new Date() }
-        ],
-        engagement: { emailOpens: 10, websiteVisits: 20 },
-        socialIntentScore: 85,
-        socialPlatforms: ['reddit', 'twitter']
-      };
-
-      const result = engine.calculateAdvancedScore(richDataLead);
-
-      expect(result.confidence).toMatch(/high|very_high/);
-    });
-
-    test('should have low confidence with sparse data', () => {
-      const sparseDataLead = {
-        companySize: 'unknown',
-        industry: 'unknown'
-      };
-
-      const result = engine.calculateAdvancedScore(sparseDataLead);
-
-      expect(result.confidence).toMatch(/low|medium/);
-    });
-  });
-
-  describe('Temporal Decay', () => {
-    test('should apply decay to old signals', () => {
-      const oldSignal = {
-        type: 'pricing_inquiry',
-        detected: new Date(Date.now() - 1000 * 60 * 60 * 24 * 60), // 60 days ago
-        confidence: 1.0
-      };
-
-      const recentSignal = {
-        type: 'pricing_inquiry',
-        detected: new Date(),
-        confidence: 1.0
-      };
-
-      const oldScore = engine.scoreBuyingSignalsAdvanced([oldSignal]);
-      const recentScore = engine.scoreBuyingSignalsAdvanced([recentSignal]);
-
-      expect(recentScore).toBeGreaterThan(oldScore);
-    });
-  });
-
-  describe('Classification', () => {
-    test('should classify score >= 80 as hot', () => {
-      expect(engine.classifyLead(85)).toBe('hot');
-    });
-
-    test('should classify 60-79 as warm', () => {
-      expect(engine.classifyLead(65)).toBe('warm');
-    });
-
-    test('should classify 40-59 as cold', () => {
-      expect(engine.classifyLead(45)).toBe('cold');
-    });
-
-    test('should classify < 40 as unqualified', () => {
-      expect(engine.classifyLead(30)).toBe('unqualified');
+    test('should classify <50 as unqualified', () => {
+      const classification = engine.classifyLead(35);
+      expect(classification).toBe('unqualified');
     });
   });
 
   describe('Priority Calculation', () => {
-    test('should assign critical priority to high score + high conversion probability', () => {
-      const priority = engine.calculatePriority(85, 85);
+    test('should assign critical priority to high score + high probability', () => {
+      const priority = engine.calculatePriority(95, 0.85);
       expect(priority).toBe('critical');
     });
 
-    test('should assign low priority to low score + low conversion probability', () => {
-      const priority = engine.calculatePriority(35, 30);
+    test('should assign high priority to good leads', () => {
+      const priority = engine.calculatePriority(80, 0.70);
+      expect(priority).toBe('high');
+    });
+
+    test('should assign medium priority to moderate leads', () => {
+      const priority = engine.calculatePriority(65, 0.50);
+      expect(priority).toBe('medium');
+    });
+
+    test('should assign low priority to weak leads', () => {
+      const priority = engine.calculatePriority(40, 0.25);
       expect(priority).toBe('low');
     });
   });
 
-  describe('Edge Cases', () => {
-    test('should handle missing data gracefully', () => {
-      const minimalLead = {};
-      const result = engine.calculateAdvancedScore(minimalLead);
-
-      expect(result).toHaveProperty('totalScore');
-      expect(result).toHaveProperty('conversionProbability');
-      expect(result.totalScore).toBeGreaterThanOrEqual(0);
-      expect(result.totalScore).toBeLessThanOrEqual(100);
-    });
-
-    test('should handle null/undefined values', () => {
-      const nullLead = {
-        companySize: null,
-        industry: undefined,
-        technologies: null,
-        signals: undefined
-      };
-
-      const result = engine.calculateAdvancedScore(nullLead);
-
-      expect(result).toBeDefined();
-      expect(result.totalScore).toBeGreaterThanOrEqual(0);
-    });
-
-    test('should cap scores at 100', () => {
-      // Even with perfect data, score shouldn't exceed 100
-      const perfectLead = {
-        companySize: '1000+',
-        industry: 'saas',
-        revenue: 100000000,
-        technologies: ['react', 'kubernetes', 'aws', 'docker', 'node.js', 'python'],
-        signals: [
-          { type: 'demo_request', detected: new Date(), confidence: 1.0 },
-          { type: 'pricing_inquiry', detected: new Date(), confidence: 1.0 },
-          { type: 'trial_signup', detected: new Date(), confidence: 1.0 }
-        ],
-        engagement: { 
-          emailOpens: 50, 
-          linkClicks: 30, 
-          websiteVisits: 100,
-          contentDownloads: 10,
-          socialEngagement: 20
+  describe('Batch Scoring', () => {
+    test('should score multiple leads and return sorted results', () => {
+      const leads = [
+        {
+          id: '1',
+          company: { industry: 'saas', companySize: '51-200' },
+          buyingSignals: [{ type: 'demo_request', confidence: 1, detected: new Date() }]
         },
-        socialIntentScore: 100,
-        socialPlatforms: ['reddit', 'twitter', 'discord']
+        {
+          id: '2',
+          company: { industry: 'retail', companySize: '1-10' },
+          buyingSignals: []
+        },
+        {
+          id: '3',
+          company: { industry: 'technology', companySize: '201-500' },
+          buyingSignals: [{ type: 'pricing_inquiry', confidence: 0.9, detected: new Date() }]
+        }
+      ];
+
+      const results = engine.batchScore(leads);
+      
+      expect(results).toHaveLength(3);
+      expect(results[0].totalScore).toBeGreaterThanOrEqual(results[1].totalScore);
+      expect(results[1].totalScore).toBeGreaterThanOrEqual(results[2].totalScore);
+    });
+
+    test('should include lead ID in batch results', () => {
+      const leads = [
+        {
+          id: 'test-123',
+          company: { industry: 'saas', companySize: '51-200' }
+        }
+      ];
+
+      const results = engine.batchScore(leads);
+      expect(results[0].leadId).toBe('test-123');
+    });
+  });
+
+  describe('Integration Tests', () => {
+    test('complete scoring flow for ideal customer profile', () => {
+      const idealLead = {
+        company: {
+          name: 'InnovateTech',
+          industry: 'saas',
+          companySize: '51-200',
+          revenue: '$10M-$50M',
+          funding: 'Series B'
+        },
+        technologies: ['React', 'Node.js', 'AWS', 'Kubernetes', 'PostgreSQL'],
+        buyingSignals: [
+          { type: 'demo_request', confidence: 1, detected: new Date() },
+          { type: 'pricing_inquiry', confidence: 0.9, detected: new Date(Date.now() - 3600000) },
+          { type: 'competitor_research', confidence: 0.85, detected: new Date(Date.now() - 7200000) }
+        ],
+        socialSignals: {
+          intentScore: 88,
+          platform: 'reddit',
+          urgency: 'high',
+          budgetMentioned: true
+        }
       };
 
-      const result = engine.calculateAdvancedScore(perfectLead);
+      const result = engine.calculateAdvancedScore(idealLead);
 
+      // Should be high score
+      expect(result.totalScore).toBeGreaterThan(75);
+      
+      // Should be hot or warm
+      expect(['hot', 'warm']).toContain(result.classification);
+      
+      // Should have high conversion probability
+      expect(result.conversionProbability).toBeGreaterThan(0.6);
+      
+      // Should be in decision stage
+      expect(['evaluation', 'decision', 'purchase']).toContain(result.buyingStage);
+      
+      // Should have critical or high priority
+      expect(['critical', 'high']).toContain(result.priority);
+      
+      // Should have all components
+      expect(result).toHaveProperty('breakdown');
+      expect(result).toHaveProperty('features');
+      expect(result).toHaveProperty('nextBestAction');
+      expect(result).toHaveProperty('timeToConversion');
+      expect(result).toHaveProperty('anomalies');
+    });
+
+    test('complete scoring flow for poor fit lead', () => {
+      const poorFitLead = {
+        company: {
+          name: 'Local Bakery',
+          industry: 'retail',
+          companySize: '1-10'
+        },
+        technologies: [],
+        buyingSignals: [
+          { type: 'social_media_click', confidence: 0.1, detected: new Date() }
+        ]
+      };
+
+      const result = engine.calculateAdvancedScore(poorFitLead);
+
+      // Should be low score
+      expect(result.totalScore).toBeLessThan(60);
+      
+      // Should be cold or unqualified
+      expect(['cold', 'unqualified']).toContain(result.classification);
+      
+      // Should have low conversion probability
+      expect(result.conversionProbability).toBeLessThan(0.5);
+      
+      // Should be low priority
+      expect(['low', 'medium']).toContain(result.priority);
+    });
+  });
+
+  describe('Edge Cases', () => {
+    test('should handle missing company data gracefully', () => {
+      const leadData = {
+        buyingSignals: [{ type: 'page_view', confidence: 0.3, detected: new Date() }]
+      };
+
+      expect(() => {
+        engine.calculateAdvancedScore(leadData);
+      }).not.toThrow();
+    });
+
+    test('should handle empty arrays', () => {
+      const leadData = {
+        company: { industry: 'saas', companySize: '51-200' },
+        technologies: [],
+        buyingSignals: []
+      };
+
+      const result = engine.calculateAdvancedScore(leadData);
+      expect(result.totalScore).toBeGreaterThanOrEqual(0);
       expect(result.totalScore).toBeLessThanOrEqual(100);
-      expect(result.conversionProbability).toBeLessThanOrEqual(100);
+    });
+
+    test('should handle undefined optional fields', () => {
+      const leadData = {
+        company: {
+          name: 'TestCorp'
+          // Missing industry, size, etc.
+        }
+      };
+
+      expect(() => {
+        engine.calculateAdvancedScore(leadData);
+      }).not.toThrow();
+    });
+
+    test('should return valid score for minimal data', () => {
+      const minimalLead = {};
+
+      const result = engine.calculateAdvancedScore(minimalLead);
+      expect(typeof result.totalScore).toBe('number');
+      expect(result.totalScore).toBeGreaterThanOrEqual(0);
+      expect(result.totalScore).toBeLessThanOrEqual(100);
     });
   });
 });

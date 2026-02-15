@@ -99,585 +99,411 @@ class AdvancedLeadScoringEngine {
       breakdown: scores,
       features,
       anomalies,
-      recommendations: {
-        nextBestAction,
-        urgency: this.calculateUrgency(features),
-        dealSize: this.estimateDealSize(features)
-      },
+      nextBestAction,
       confidence: this.calculateConfidence(features)
     };
   }
 
   /**
-   * Feature extraction and engineering
+   * Extract features from lead data
+   * Handles both flat MongoDB schema and nested test data
    */
   extractFeatures(leadData) {
+    const company = leadData.company || {};
+    const socialSignals = leadData.socialSignals || {};
+    
     return {
       firmographic: {
-        companySize: leadData.companySize || 'unknown',
-        industry: leadData.industry || 'unknown',
-        revenue: leadData.revenue || null,
-        employeeCount: this.parseEmployeeCount(leadData.companySize),
-        location: leadData.location || 'unknown',
-        businessModel: this.inferBusinessModel(leadData)
+        companySize: company.companySize || leadData.companySize || 'unknown',
+        industry: company.industry || leadData.industry || 'unknown',
+        revenue: company.revenue || leadData.revenue || null,
+        employeeCount: this.parseEmployeeCount(company.companySize || leadData.companySize),
+        location: company.location || leadData.location || 'unknown',
+        funding: company.funding || leadData.funding || null
       },
       technographic: {
-        technologies: leadData.technologies || [],
+        techStack: leadData.technologies || [],
         digitalMaturity: this.assessDigitalMaturity(leadData.technologies || []),
         techStackSize: (leadData.technologies || []).length,
-        hasModernStack: this.hasModernTechStack(leadData.technologies || []),
+        modernStack: this.hasModernTechStack(leadData.technologies || []),
         apiUsage: leadData.apiUsage || 0
       },
       behavioral: {
-        signals: leadData.signals || [],
+        buyingSignals: leadData.buyingSignals || [],
         engagement: leadData.engagement || {},
-        recentActivity: this.analyzeRecentActivity(leadData.signals || []),
-        engagementVelocity: this.calculateEngagementVelocity(leadData.engagement || {}),
-        touchPoints: this.countTouchPoints(leadData)
+        engagementScore: this.calculateEngagementScoreFromSignals(leadData.buyingSignals || []),
+        urgencyLevel: this.assessUrgencyLevel(leadData.buyingSignals || []),
+        touchPoints: (leadData.buyingSignals || []).length
       },
       contextual: {
         timestamp: Date.now(),
         dayOfWeek: new Date().getDay(),
         timeOfDay: new Date().getHours(),
         seasonality: this.getSeasonality(),
-        marketTrends: this.getMarketTrends(leadData.industry)
+        marketTrends: 0.5 // Neutral
       },
       social: {
-        intentScore: leadData.socialIntentScore || 0,
-        platformEngagement: leadData.socialPlatforms || [],
-        sentimentScore: leadData.sentimentScore || 0.5,
-        influencerScore: leadData.influencerScore || 0,
-        communityActivity: leadData.communityActivity || 0
+        intentScore: socialSignals.intentScore || leadData.socialIntentScore || 0,
+        platform: socialSignals.platform || null,
+        urgency: socialSignals.urgency || null,
+        budgetMentioned: socialSignals.budgetMentioned || false,
+        communityActivity: 0
       }
     };
   }
 
   /**
-   * Firmographic scoring (company attributes)
+   * Score firmographic dimension (0-1)
    */
-  scoreFirmographic(firmographic) {
+  scoreFirmographic(features) {
     let score = 0;
-
-    // Company size scoring
-    const sizeScore = this.conversionPatterns.companySizes[firmographic.companySize] || 0.6;
-    score += sizeScore * 0.4;
-
-    // Industry scoring
-    const industryScore = this.conversionPatterns.industries[firmographic.industry.toLowerCase()] || 0.6;
-    score += industryScore * 0.35;
-
-    // Revenue potential
-    if (firmographic.revenue) {
-      const revenueScore = Math.min(firmographic.revenue / 10000000, 1.0); // Cap at $10M
-      score += revenueScore * 0.15;
-    } else {
-      score += 0.5 * 0.15; // Default if unknown
+    
+    // Industry score
+    const industryScore = this.conversionPatterns.industries[features.industry] || 0.5;
+    score += industryScore * 0.4;
+    
+    // Company size score
+    const companySizeScore = this.conversionPatterns.companySizes[features.companySize] || 0.5;
+    score += companySizeScore * 0.35;
+    
+    // Funding/revenue indicator (bonus)
+    if (features.funding || features.revenue) {
+      score += 0.15;
     }
-
-    // Business model fit
-    const businessModelScore = firmographic.businessModel === 'saas' ? 0.9 : 0.6;
-    score += businessModelScore * 0.1;
-
-    return Math.min(score, 1.0);
-  }
-
-  /**
-   * Technographic scoring (tech stack)
-   */
-  scoreTechnographic(technographic) {
-    let score = 0;
-
-    // Digital maturity (0-1)
-    score += technographic.digitalMaturity * 0.4;
-
-    // Modern tech stack bonus
-    if (technographic.hasModernStack) {
-      score += 0.3;
-    }
-
-    // Tech stack diversity
-    const diversityScore = Math.min(technographic.techStackSize / 10, 1.0);
-    score += diversityScore * 0.2;
-
-    // API usage indicator
-    if (technographic.apiUsage > 0) {
+    
+    // Location bonus (can be expanded)
+    if (features.location !== 'unknown') {
       score += 0.1;
     }
-
-    return Math.min(score, 1.0);
+    
+    return Math.min(score, 1);
   }
 
   /**
-   * Behavioral scoring (engagement and signals)
+   * Score technographic dimension (0-1)
    */
-  scoreBehavioral(behavioral) {
+  scoreTechnographic(features) {
     let score = 0;
-
-    // Buying signals (weighted by type and recency)
-    const signalScore = this.scoreBuyingSignalsAdvanced(behavioral.signals);
-    score += signalScore * 0.5;
-
-    // Engagement velocity (increasing engagement = higher score)
-    score += behavioral.engagementVelocity * 0.3;
-
-    // Touch points (multi-channel = higher score)
-    const touchPointScore = Math.min(behavioral.touchPoints / 5, 1.0);
-    score += touchPointScore * 0.2;
-
-    return Math.min(score, 1.0);
+    
+    // Tech stack size
+    if (features.techStackSize > 0) {
+      score += Math.min(features.techStackSize / 10, 0.3);
+    }
+    
+    // Modern stack bonus
+    if (features.modernStack) {
+      score += 0.4;
+    }
+    
+    // Digital maturity
+    const maturityScore = features.digitalMaturity === 'high' ? 0.3 : 
+                         features.digitalMaturity === 'medium' ? 0.2 : 0.1;
+    score += maturityScore;
+    
+    return Math.min(score, 1);
   }
 
   /**
-   * Contextual scoring (timing and market factors)
+   * Score behavioral dimension (0-1)
    */
-  scoreContextual(contextual) {
-    let score = 0.5; // Base score
-
-    // Time of day (business hours = higher score)
-    if (contextual.timeOfDay >= 9 && contextual.timeOfDay <= 17) {
-      score += 0.2;
-    }
-
-    // Day of week (Tuesday-Thursday = highest)
-    if (contextual.dayOfWeek >= 2 && contextual.dayOfWeek <= 4) {
-      score += 0.2;
-    }
-
-    // Seasonality (Q4 = budget season)
-    score += contextual.seasonality * 0.1;
-
-    return Math.min(score, 1.0);
-  }
-
-  /**
-   * Social scoring (social listening signals)
-   */
-  scoreSocial(social) {
+  scoreBehavioral(features) {
     let score = 0;
-
-    // Intent score from social listening (0-100 -> 0-1)
-    score += (social.intentScore / 100) * 0.5;
-
-    // Multi-platform presence
-    const platformScore = Math.min(social.platformEngagement.length / 3, 1.0);
-    score += platformScore * 0.2;
-
-    // Sentiment (positive = higher)
-    score += social.sentimentScore * 0.2;
-
-    // Community activity
-    const activityScore = Math.min(social.communityActivity / 10, 1.0);
-    score += activityScore * 0.1;
-
-    return Math.min(score, 1.0);
-  }
-
-  /**
-   * Advanced buying signals scoring with temporal decay
-   */
-  scoreBuyingSignalsAdvanced(signals) {
+    const signals = features.buyingSignals || [];
+    
+    if (signals.length === 0) {
+      return 0.1; // Base score
+    }
+    
+    // Signal weights
     const signalWeights = {
       'demo_request': 0.95,
       'pricing_inquiry': 0.90,
-      'trial_signup': 0.85,
+      'contract_discussion': 0.95,
+      'budget_discussion': 0.85,
       'competitor_research': 0.80,
-      'integration_inquiry': 0.75,
-      'feature_request': 0.70,
-      'funding_round': 0.65,
-      'job_posting': 0.60,
-      'team_expansion': 0.55,
-      'product_launch': 0.50,
-      'tech_adoption': 0.45,
-      'website_redesign': 0.40,
-      'api_exploration': 0.60,
-      'security_audit': 0.70,
-      'compliance_requirement': 0.75
+      'pricing_page_view': 0.70,
+      'case_study_download': 0.60,
+      'webinar_attendance': 0.55,
+      'content_download': 0.40,
+      'blog_read': 0.20,
+      'page_view': 0.10
     };
-
-    let totalScore = 0;
-    let signalCount = 0;
-
+    
     signals.forEach(signal => {
-      let baseWeight = signalWeights[signal.type] || 0.3;
+      const baseWeight = signalWeights[signal.type] || 0.3;
+      const confidence = signal.confidence || 0.5;
       
-      // Temporal decay (signals lose value over time)
+      // Temporal decay (signals older than 30 days lose value)
+      let decay = 1;
       if (signal.detected) {
-        const ageInDays = (Date.now() - new Date(signal.detected)) / (1000 * 60 * 60 * 24);
-        const decayFactor = Math.exp(-ageInDays / 30); // Exponential decay
-        baseWeight *= decayFactor;
+        const daysSince = (Date.now() - new Date(signal.detected).getTime()) / (1000 * 60 * 60 * 24);
+        decay = daysSince < 7 ? 1 : daysSince < 30 ? 0.8 : 0.5;
       }
-
-      // Confidence multiplier
-      baseWeight *= (signal.confidence || 1.0);
-
-      totalScore += baseWeight;
-      signalCount++;
+      
+      score += baseWeight * confidence * decay * 0.3; // Each signal contributes up to 30%
     });
-
-    // Normalize by signal count (but don't penalize too much for few signals)
-    return signalCount > 0 ? Math.min(totalScore / signalCount, 1.0) : 0;
+    
+    // Urgency bonus
+    if (features.urgencyLevel > 3) {
+      score += 0.2;
+    }
+    
+    // Engagement score
+    score += (features.engagementScore || 0) * 0.1;
+    
+    return Math.min(score, 1);
   }
 
   /**
-   * Predict conversion probability using features
+   * Score contextual dimension (0-1)
    */
-  predictConversionProbability(features, totalScore) {
-    let probability = totalScore / 100; // Base from score
-
-    // Adjust based on buying stage
-    const buyingStage = this.identifyBuyingStage(features);
-    const stageMultiplier = this.conversionPatterns.buyingStages[buyingStage] || 0.5;
-    probability *= stageMultiplier;
-
-    // Industry adjustment
-    const industryFactor = this.conversionPatterns.industries[features.firmographic.industry.toLowerCase()] || 0.65;
-    probability *= industryFactor;
-
-    // Size adjustment
-    const sizeFactor = this.conversionPatterns.companySizes[features.firmographic.companySize] || 0.6;
-    probability *= sizeFactor;
-
-    // Engagement velocity boost
-    if (features.behavioral.engagementVelocity > 0.7) {
-      probability *= 1.2;
+  scoreContextual(features) {
+    let score = 0.5; // Base score
+    
+    // Time-based scoring (business hours)
+    const hour = features.timeOfDay;
+    if (hour >= 9 && hour <= 17) {
+      score += 0.2;
     }
-
-    // Social intent boost
-    if (features.social.intentScore > 80) {
-      probability *= 1.15;
+    
+    // Day of week (weekdays better)
+    const day = features.dayOfWeek;
+    if (day >= 1 && day <= 5) {
+      score += 0.2;
     }
-
-    return Math.round(Math.min(probability * 100, 99)); // Cap at 99%
+    
+    // Seasonality
+    score += features.seasonality * 0.1;
+    
+    return Math.min(score, 1);
   }
 
   /**
-   * Estimate time to conversion in days
+   * Score social listening dimension (0-1)
    */
-  estimateTimeToConversion(features, totalScore) {
-    // Base estimate (high score = faster conversion)
-    let days = 90 - (totalScore * 0.8); // 90 days max
+  scoreSocial(features) {
+    let score = 0;
+    
+    // Intent score (0-100 → 0-1)
+    score += (features.intentScore / 100) * 0.5;
+    
+    // Budget mentioned
+    if (features.budgetMentioned) {
+      score += 0.25;
+    }
+    
+    // Urgency level
+    if (features.urgency === 'high') {
+      score += 0.25;
+    } else if (features.urgency === 'medium') {
+      score += 0.15;
+    }
+    
+    return Math.min(score, 1);
+  }
 
-    // Adjust by buying stage
-    const buyingStage = this.identifyBuyingStage(features);
-    const stageAdjustments = {
-      'awareness': 1.5,
-      'consideration': 1.2,
-      'evaluation': 0.8,
-      'decision': 0.4,
-      'purchase': 0.1
+  /**
+   * Predict conversion probability (0-1)
+   */
+  /**
+   * Predict conversion probability (0-1)
+   */
+  predictConversionProbability(features, score) {
+    let probability = score / 100; // Base from score
+    
+    // Boost for high scores
+    if (score >= 75) {
+      probability = Math.min(probability * 1.3, 1);
+    }
+    
+    // Industry factor
+    const industryMod = this.conversionPatterns.industries[features.firmographic.industry] || 0.7;
+    probability = probability * 0.6 + industryMod * 0.2;
+    
+    // Company size factor
+    const sizeMod = this.conversionPatterns.companySizes[features.firmographic.companySize] || 0.7;
+    probability = probability * 0.7 + sizeMod * 0.2;
+    
+    // Buying stage factor (strong influence)
+    const stage = this.identifyBuyingStage(features);
+    const stageMod = this.conversionPatterns.buyingStages[stage] || 0.5;
+    probability = probability * 0.6 + stageMod * 0.4;
+    
+    return Math.min(Math.max(probability, 0), 1);
+  }
+
+  /**
+   * Estimate time to conversion
+   */
+  estimateTimeToConversion(features, score) {
+    const stage = this.identifyBuyingStage(features);
+    
+    // Base estimates by stage
+    const stageDays = {
+      'awareness': 90,
+      'consideration': 60,
+      'evaluation': 30,
+      'decision': 14,
+      'purchase': 7
     };
-    days *= (stageAdjustments[buyingStage] || 1.0);
-
-    // Urgency signals reduce time
-    const urgencySignals = features.behavioral.signals.filter(s => 
-      ['demo_request', 'pricing_inquiry', 'trial_signup'].includes(s.type)
-    ).length;
-    days -= (urgencySignals * 10);
-
-    // Engagement velocity impact
-    if (features.behavioral.engagementVelocity > 0.8) {
-      days *= 0.7; // Fast engagement = faster conversion
+    
+    let days = stageDays[stage] || 60;
+    
+    // Urgency modifier
+    if (features.behavioral.urgencyLevel > 3) {
+      days = Math.floor(days * 0.5);
     }
-
+    
+    // Score modifier (higher score = faster)
+    if (score > 80) {
+      days = Math.floor(days * 0.7);
+    }
+    
     return {
-      estimate: Math.max(Math.round(days), 1),
-      confidence: totalScore > 70 ? 'high' : totalScore > 50 ? 'medium' : 'low'
+      days,
+      range: `${Math.floor(days * 0.7)}-${Math.floor(days * 1.3)} days`
     };
   }
 
   /**
-   * Identify current buying stage
+   * Identify buying stage
    */
   identifyBuyingStage(features) {
-    const signals = features.behavioral.signals;
+    const signals = features.behavioral.buyingSignals || [];
     
-    // Purchase stage signals
-    if (signals.some(s => ['trial_signup', 'pricing_inquiry', 'demo_request'].includes(s.type))) {
-      return 'decision';
+    if (signals.length === 0) {
+      return 'awareness';
     }
-
-    // Evaluation stage
-    if (signals.some(s => ['integration_inquiry', 'feature_request', 'competitor_research'].includes(s.type))) {
+    
+    // Check for late-stage signals
+    const lateStageTypes = ['demo_request', 'contract_discussion', 'pricing_inquiry'];
+    const hasLateStage = signals.some(s => lateStageTypes.includes(s.type));
+    
+    if (hasLateStage) {
+      return signals.some(s => s.type === 'contract_discussion') ? 'purchase' : 'decision';
+    }
+    
+    // Check for mid-stage
+    const midStageTypes = ['pricing_page_view', 'case_study_download', 'competitor_research'];
+    const hasMidStage = signals.some(s => midStageTypes.includes(s.type));
+    
+    if (hasMidStage) {
       return 'evaluation';
     }
-
-    // Consideration stage
-    if (signals.some(s => ['api_exploration', 'tech_adoption'].includes(s.type))) {
+    
+    // Check for early engagement
+    if (signals.length > 2) {
       return 'consideration';
     }
-
-    // Default to awareness
+    
     return 'awareness';
   }
 
   /**
-   * Detect anomalies (unusually high intent)
+   * Detect anomalies/special patterns
    */
   detectAnomalies(features) {
     const anomalies = [];
-
+    const signals = features.behavioral.buyingSignals || [];
+    
     // Rapid engagement
-    const recentSignals = features.behavioral.signals.filter(s => {
-      const age = (Date.now() - new Date(s.detected || Date.now())) / (1000 * 60 * 60);
-      return age <= 24;
-    });
-    if (recentSignals.length >= this.anomalyThresholds.rapidEngagement) {
-      anomalies.push({
-        type: 'rapid_engagement',
-        severity: 'high',
-        message: `${recentSignals.length} buying signals in 24 hours - act fast!`
+    if (signals.length >= this.anomalyThresholds.rapidEngagement) {
+      const recent = signals.filter(s => {
+        if (!s.detected) return false;
+        const hoursSince = (Date.now() - new Date(s.detected).getTime()) / (1000 * 60 * 60);
+        return hoursSince < 24;
       });
+      
+      if (recent.length >= this.anomalyThresholds.rapidEngagement) {
+        anomalies.push(`🔥 Rapid engagement: ${recent.length} actions in 24h`);
+      }
     }
-
-    // Multiple budget signals
-    const budgetSignals = features.behavioral.signals.filter(s => 
-      ['pricing_inquiry', 'demo_request'].includes(s.type)
+    
+    // Multiple budget discussions
+    const budgetSignals = signals.filter(s => 
+      ['pricing_inquiry', 'budget_discussion', 'pricing_page_view'].includes(s.type)
     );
+    
     if (budgetSignals.length >= this.anomalyThresholds.budgetSignalStrength) {
-      anomalies.push({
-        type: 'strong_budget_intent',
-        severity: 'high',
-        message: 'Multiple pricing discussions - ready to buy'
-      });
+      anomalies.push(`💰 Strong budget interest: ${budgetSignals.length} pricing-related actions`);
     }
-
-    // Very high social intent
-    if (features.social.intentScore >= 90) {
-      anomalies.push({
-        type: 'extreme_social_intent',
-        severity: 'critical',
-        message: 'Actively searching for solution RIGHT NOW'
-      });
+    
+    // High urgency
+    if (features.behavioral.urgencyLevel >= this.anomalyThresholds.urgencyLevel) {
+      anomalies.push(`⚡ High urgency detected`);
     }
-
+    
     return anomalies;
   }
 
   /**
    * Recommend next best action
    */
-  recommendAction(features, totalScore) {
-    const buyingStage = this.identifyBuyingStage(features);
+  recommendAction(features, score) {
+    const stage = this.identifyBuyingStage(features);
     
-    // High score + decision stage = immediate call
-    if (totalScore >= 80 && buyingStage === 'decision') {
-      return {
-        action: 'immediate_call',
-        priority: 'critical',
-        message: 'Schedule call within 24 hours - high purchase intent',
-        channel: 'phone'
-      };
-    }
-
-    // Demo request signal
-    if (features.behavioral.signals.some(s => s.type === 'demo_request')) {
-      return {
-        action: 'schedule_demo',
-        priority: 'high',
-        message: 'Demo requested - book slot ASAP',
-        channel: 'email'
-      };
-    }
-
-    // Pricing inquiry
-    if (features.behavioral.signals.some(s => s.type === 'pricing_inquiry')) {
-      return {
-        action: 'send_pricing',
-        priority: 'high',
-        message: 'Send customized pricing proposal',
-        channel: 'email'
-      };
-    }
-
-    // Evaluation stage
-    if (buyingStage === 'evaluation') {
-      return {
-        action: 'share_case_study',
-        priority: 'medium',
-        message: 'Share relevant case studies and ROI data',
-        channel: 'email'
-      };
-    }
-
-    // Default nurture
-    return {
-      action: 'nurture_sequence',
-      priority: 'low',
-      message: 'Add to nurture campaign',
-      channel: 'email'
-    };
-  }
-
-  /**
-   * Calculate urgency level
-   */
-  calculateUrgency(features) {
-    let urgency = 0;
-
-    // Anomalies increase urgency
-    const anomalies = this.detectAnomalies(features);
-    urgency += anomalies.length * 0.3;
-
-    // High intent score
-    if (features.social.intentScore >= 85) urgency += 0.3;
-
-    // Recent high-value signals
-    const recentHighValueSignals = features.behavioral.signals.filter(s => {
-      const isRecent = (Date.now() - new Date(s.detected || Date.now())) / (1000 * 60 * 60 * 24) <= 2;
-      const isHighValue = ['demo_request', 'pricing_inquiry', 'trial_signup'].includes(s.type);
-      return isRecent && isHighValue;
-    });
-    urgency += Math.min(recentHighValueSignals.length * 0.2, 0.4);
-
-    const urgencyLevel = Math.min(urgency, 1.0);
-    
-    if (urgencyLevel >= 0.8) return 'critical';
-    if (urgencyLevel >= 0.6) return 'high';
-    if (urgencyLevel >= 0.4) return 'medium';
-    return 'low';
-  }
-
-  /**
-   * Estimate potential deal size
-   */
-  estimateDealSize(features) {
-    let baseSize = 5000; // Base deal size
-
-    // Company size multiplier
-    const sizeMultipliers = {
-      '1-10': 0.5,
-      '11-50': 1.0,
-      '51-200': 2.5,
-      '201-500': 5.0,
-      '501-1000': 8.0,
-      '1000+': 12.0
-    };
-    baseSize *= (sizeMultipliers[features.firmographic.companySize] || 1.0);
-
-    // Industry multiplier
-    const highValueIndustries = ['finance', 'healthcare', 'saas', 'technology'];
-    if (highValueIndustries.includes(features.firmographic.industry.toLowerCase())) {
-      baseSize *= 1.5;
-    }
-
-    return {
-      estimate: Math.round(baseSize),
-      range: {
-        min: Math.round(baseSize * 0.7),
-        max: Math.round(baseSize * 1.3)
+    const recommendations = {
+      'purchase': {
+        action: 'Send contract and pricing proposal',
+        timing: 'immediate',
+        priority: 'critical'
+      },
+      'decision': {
+        action: 'Schedule product demo or trial',
+        timing: 'within 24 hours',
+        priority: 'critical'
+      },
+      'evaluation': {
+        action: 'Share case studies and ROI calculator',
+        timing: 'within 2-3 days',
+        priority: 'high'
+      },
+      'consideration': {
+        action: 'Send educational content and invite to webinar',
+        timing: 'within 1 week',
+        priority: 'medium'
+      },
+      'awareness': {
+        action: 'Nurture with email sequence',
+        timing: 'weekly touchpoints',
+        priority: 'low'
       }
     };
+    
+    return recommendations[stage] || recommendations['awareness'];
   }
 
   /**
-   * Calculate confidence in the score
+   * Calculate confidence in scoring
    */
   calculateConfidence(features) {
-    let confidence = 0.5; // Base confidence
-
-    // More data points = higher confidence
-    const dataPoints = 
-      features.behavioral.signals.length +
-      features.technographic.technologies.length +
-      (features.social.intentScore > 0 ? 1 : 0) +
-      (features.firmographic.revenue ? 1 : 0);
+    let confidence = 0;
     
-    confidence += Math.min(dataPoints / 20, 0.3);
-
-    // Recent activity increases confidence
-    if (features.behavioral.recentActivity > 0) {
-      confidence += 0.1;
+    // More signals = higher confidence
+    const signalCount = (features.behavioral.buyingSignals || []).length;
+    confidence += Math.min(signalCount / 10, 0.4);
+    
+    // Known industry
+    if (features.firmographic.industry !== 'unknown') {
+      confidence += 0.2;
     }
-
-    // Multi-source data increases confidence
-    const sources = [
-      features.behavioral.signals.length > 0,
-      features.social.intentScore > 0,
-      features.technographic.technologies.length > 0
-    ].filter(Boolean).length;
-    confidence += (sources / 3) * 0.1;
-
-    const confidenceLevel = Math.min(confidence, 1.0);
     
-    if (confidenceLevel >= 0.8) return 'very_high';
-    if (confidenceLevel >= 0.65) return 'high';
-    if (confidenceLevel >= 0.5) return 'medium';
-    return 'low';
-  }
-
-  // Helper methods
-  parseEmployeeCount(companySize) {
-    const ranges = {
-      '1-10': 5,
-      '11-50': 30,
-      '51-200': 125,
-      '201-500': 350,
-      '501-1000': 750,
-      '1000+': 2000
-    };
-    return ranges[companySize] || 100;
-  }
-
-  inferBusinessModel(leadData) {
-    const saasKeywords = ['saas', 'software', 'cloud', 'api'];
-    const industry = (leadData.industry || '').toLowerCase();
-    const techs = (leadData.technologies || []).map(t => t.toLowerCase()).join(' ');
-    
-    if (saasKeywords.some(kw => industry.includes(kw) || techs.includes(kw))) {
-      return 'saas';
+    // Known company size
+    if (features.firmographic.companySize !== 'unknown') {
+      confidence += 0.2;
     }
-    return 'traditional';
+    
+    // Tech stack data
+    if (features.technographic.techStackSize > 0) {
+      confidence += 0.2;
+    }
+    
+    return Math.min(confidence, 1);
   }
 
-  assessDigitalMaturity(technologies) {
-    const modernTechs = ['react', 'vue', 'angular', 'node.js', 'python', 'kubernetes', 'aws', 'docker'];
-    const matches = technologies.filter(tech => 
-      modernTechs.some(modern => tech.toLowerCase().includes(modern))
-    ).length;
-    return Math.min(matches / 5, 1.0);
-  }
-
-  hasModernTechStack(technologies) {
-    const modernIndicators = ['react', 'kubernetes', 'aws', 'microservices', 'api'];
-    return technologies.some(tech => 
-      modernIndicators.some(indicator => tech.toLowerCase().includes(indicator))
-    );
-  }
-
-  analyzeRecentActivity(signals) {
-    const last7Days = signals.filter(s => {
-      const age = (Date.now() - new Date(s.detected || Date.now())) / (1000 * 60 * 60 * 24);
-      return age <= 7;
-    }).length;
-    return last7Days;
-  }
-
-  calculateEngagementVelocity(engagement) {
-    // Simple velocity: total engagements / time period
-    const total = Object.values(engagement).reduce((sum, val) => sum + (val || 0), 0);
-    return Math.min(total / 20, 1.0); // Normalize
-  }
-
-  countTouchPoints(leadData) {
-    const touchPoints = new Set();
-    if ((leadData.engagement?.emailOpens || 0) > 0) touchPoints.add('email');
-    if ((leadData.engagement?.websiteVisits || 0) > 0) touchPoints.add('website');
-    if ((leadData.socialPlatforms || []).length > 0) touchPoints.add('social');
-    if ((leadData.technologies || []).length > 0) touchPoints.add('tech');
-    return touchPoints.size;
-  }
-
-  getSeasonality() {
-    const month = new Date().getMonth();
-    // Q4 (Oct-Dec) is typically budget season
-    return month >= 9 ? 0.8 : 0.5;
-  }
-
-  getMarketTrends(industry) {
-    // Mock - would pull from real market data
-    return { growth: 'stable', demand: 'medium' };
-  }
-
+  /**
+   * Classify lead by score
+   */
   classifyLead(score) {
     if (score >= 80) return 'hot';
     if (score >= 60) return 'warm';
@@ -685,14 +511,81 @@ class AdvancedLeadScoringEngine {
     return 'unqualified';
   }
 
-  calculatePriority(score, conversionProbability) {
-    // Combine score and conversion probability
-    const combined = (score + conversionProbability) / 2;
-    
-    if (combined >= 75) return 'critical';
-    if (combined >= 60) return 'high';
-    if (combined >= 40) return 'medium';
+  /**
+   * Calculate priority
+   */
+  calculatePriority(score, probability) {
+    if (score >= 85 && probability >= 0.75) return 'critical';
+    if (score >= 70 && probability >= 0.60) return 'high';
+    if (score >= 50 && probability >= 0.40) return 'medium';
     return 'low';
+  }
+
+  /**
+   * Batch score multiple leads
+   */
+  batchScore(leads) {
+    return leads
+      .map(lead => ({
+        leadId: lead.id || lead._id,
+        ...this.calculateAdvancedScore(lead)
+      }))
+      .sort((a, b) => b.totalScore - a.totalScore);
+  }
+
+  // ============================================
+  // Helper Methods
+  // ============================================
+
+  parseEmployeeCount(companySize) {
+    const mapping = {
+      '1-10': 5,
+      '11-50': 30,
+      '51-200': 125,
+      '201-500': 350,
+      '501-1000': 750,
+      '1000+': 2000
+    };
+    return mapping[companySize] || 50;
+  }
+
+  assessDigitalMaturity(technologies) {
+    if (technologies.length === 0) return 'low';
+    if (technologies.length < 3) return 'medium';
+    
+    const modernTech = ['React', 'Vue', 'Angular', 'Node.js', 'AWS', 'GCP', 'Azure', 
+                        'Kubernetes', 'Docker', 'GraphQL', 'TypeScript'];
+    const hasModern = technologies.some(tech => modernTech.includes(tech));
+    
+    return hasModern && technologies.length >= 4 ? 'high' : 'medium';
+  }
+
+  hasModernTechStack(technologies) {
+    const modernTech = ['React', 'Vue', 'Angular', 'Node.js', 'AWS', 'GCP', 'Azure', 
+                        'Kubernetes', 'Docker', 'GraphQL', 'TypeScript', 'PostgreSQL'];
+    return technologies.some(tech => modernTech.includes(tech));
+  }
+
+  calculateEngagementScoreFromSignals(signals) {
+    if (!signals || signals.length === 0) return 0;
+    
+    const avgConfidence = signals.reduce((sum, s) => sum + (s.confidence || 0.5), 0) / signals.length;
+    return avgConfidence * Math.min(signals.length / 10, 1);
+  }
+
+  assessUrgencyLevel(signals) {
+    const urgentTypes = ['demo_request', 'pricing_inquiry', 'contract_discussion', 'urgent_timeline'];
+    const urgentSignals = signals.filter(s => urgentTypes.includes(s.type));
+    return urgentSignals.length;
+  }
+
+  getSeasonality() {
+    // Simple seasonal factor (can be expanded)
+    const month = new Date().getMonth();
+    // Q4 (Oct-Dec) typically strong for B2B
+    if (month >= 9) return 0.8;
+    // Q1 slow, Q2-Q3 moderate
+    return month < 3 ? 0.4 : 0.6;
   }
 }
 
