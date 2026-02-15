@@ -193,6 +193,12 @@ function Dashboard() {
   const user = authAPI.getCurrentUser() || {};
 
   return (
+  const renderSocialListening = () => (
+    <div className="social-listening-tab">
+      <SocialListening />
+    </div>
+  );
+
     <div className="dashboard">
       <div className="dashboard-header">
         <h1>🎯 BuyerSense Dashboard</h1>
@@ -227,9 +233,16 @@ function Dashboard() {
         >
           📥 Import/Export
         </button>
+        <button 
+          className={`tab-btn ${activeTab === "social" ? "active" : ""}`}
+          onClick={() => setActiveTab("social")}
+        >
+          🌐 Social Listening
+        </button>
       </div>
 
       <div className="dashboard-content">
+        {activeTab === "social" && renderSocialListening()}
         {activeTab === 'overview' && renderOverview()}
         {activeTab === 'leads' && renderLeads()}
         {activeTab === 'scraping' && renderScraping()}

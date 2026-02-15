@@ -1154,3 +1154,448 @@ All endpoints follow consistent error response format:
 
 **API Documentation Updated:** February 15, 2026  
 **Version:** 2.0 (Analytics, Export/Import features added)
+
+---
+
+## Social Listening
+
+### Overview
+Monitor social media platforms (Reddit, Twitter) for buyer intent signals. The service automatically detects high-intent prospects based on keywords, urgency signals, and budget discussions.
+
+**Intent Score Algorithm:**
+- Buyer keywords (40%): "looking for", "alternative to", "recommendation"
+- Urgency signals (30%): "urgent", "asap", "this week"
+- Budget mentions (20%): "pricing", "$", "cost"
+- Pain points (10%): "frustrated", "problem", "issue"
+
+**Scoring:**
+- 🔥 Hot (90-100): Immediate opportunity
+- ⚡ Warm (70-89): Strong interest
+- 👀 Lukewarm (50-69): Potential interest
+- ❄️ Cold (0-49): Low priority
+
+---
+
+### 1. Monitor Reddit
+**Endpoint:** `GET /api/social/reddit`  
+**Authentication:** Required (JWT)  
+**Description:** Scan Reddit for buyer intent signals.
+
+**Query Parameters:**
+- `subreddits` (optional): Comma-separated list (default: "saas,startups,entrepreneur")
+- `keywords` (optional): Comma-separated search terms (default: "CRM,lead generation,sales tool")
+
+**Example Request:**
+```bash
+GET /api/social/reddit?subreddits=saas,startups&keywords=CRM,sales+software
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "platform": "reddit",
+  "signals": [
+    {
+      "id": "reddit_abc123",
+      "platform": "reddit",
+      "source": "r/saas",
+      "author": "startup_founder",
+      "content": "Looking for a CRM alternative to Salesforce. Budget around $5k/year. Need something ASAP for our sales team.",
+      "url": "https://reddit.com/r/saas/comments/abc123",
+      "intentScore": 92,
+      "timestamp": "2024-02-15T06:15:00.000Z",
+      "signals": {
+        "buyerIntent": true,
+        "urgency": true,
+        "budgetMentioned": true,
+        "competitorMentioned": true
+      },
+      "extractedData": {
+        "competitorName": "Salesforce",
+        "budget": "$5k/year",
+        "timeline": "ASAP"
+      }
+    }
+  ],
+  "count": 25,
+  "metadata": {
+    "subreddits": ["saas", "startups"],
+    "keywords": ["CRM", "sales software"],
+    "scannedAt": "2024-02-15T06:20:00.000Z"
+  }
+}
+```
+
+---
+
+### 2. Monitor Twitter
+**Endpoint:** `GET /api/social/twitter`  
+**Authentication:** Required (JWT)  
+**Description:** Scan Twitter/X for buyer intent signals.
+
+**Query Parameters:**
+- `keywords` (optional): Comma-separated search terms (default: "CRM,lead generation,sales tool")
+
+**Example Request:**
+```bash
+GET /api/social/twitter?keywords=CRM+alternative,sales+software
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "platform": "twitter",
+  "signals": [
+    {
+      "id": "twitter_xyz789",
+      "platform": "twitter",
+      "source": "Twitter",
+      "author": "@tech_founder",
+      "content": "Anyone have recommendations for a sales CRM? Looking to switch from HubSpot. Budget is flexible.",
+      "url": "https://twitter.com/tech_founder/status/xyz789",
+      "intentScore": 85,
+      "timestamp": "2024-02-15T05:45:00.000Z",
+      "signals": {
+        "buyerIntent": true,
+        "urgency": false,
+        "budgetMentioned": true,
+        "competitorMentioned": true
+      },
+      "extractedData": {
+        "competitorName": "HubSpot",
+        "budget": "flexible"
+      }
+    }
+  ],
+  "count": 15,
+  "metadata": {
+    "keywords": ["CRM alternative", "sales software"],
+    "scannedAt": "2024-02-15T06:20:00.000Z"
+  }
+}
+```
+
+---
+
+### 3. Monitor All Platforms
+**Endpoint:** `GET /api/social/all`  
+**Authentication:** Required (JWT)  
+**Description:** Scan all available social platforms simultaneously.
+
+**Query Parameters:**
+- `subreddits` (optional): Reddit subreddits
+- `keywords` (optional): Search terms (applies to all platforms)
+
+**Example Request:**
+```bash
+GET /api/social/all?subreddits=saas,startups&keywords=CRM
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "platforms": ["reddit", "twitter"],
+  "allSignals": [
+    // Combined array of signals from all platforms
+  ],
+  "totalCount": 40,
+  "breakdown": {
+    "reddit": 25,
+    "twitter": 15
+  },
+  "metadata": {
+    "scannedAt": "2024-02-15T06:20:00.000Z"
+  }
+}
+```
+
+---
+
+### 4. Check Service Status
+**Endpoint:** `GET /api/social/status`  
+**Authentication:** Required (JWT)  
+**Description:** Check which social platforms are configured and available.
+
+**Response:**
+```json
+{
+  "success": true,
+  "platforms": {
+    "reddit": {
+      "available": true,
+      "configured": true,
+      "mode": "live"
+    },
+    "twitter": {
+      "available": true,
+      "configured": false,
+      "mode": "demo"
+    },
+    "discord": {
+      "available": false,
+      "configured": false,
+      "mode": null
+    }
+  },
+  "demoMode": false
+}
+```
+
+**Notes:**
+- `available: true` = Platform integration exists
+- `configured: true` = API keys are set
+- `mode: "live"` = Using real API
+- `mode: "demo"` = Using mock data (no API keys)
+
+---
+
+## Lead Enrichment
+
+### Overview
+Automatically convert social signals into enriched lead records with extracted company information, inferred industry/size, and buyer signals.
+
+**Enrichment Process:**
+1. Extract company name, contact details, URLs
+2. Infer industry and company size
+3. Scrape website for tech stack
+4. Generate buying signals from context
+5. Check for duplicates
+6. Create or update lead record
+
+---
+
+### 1. Batch Enrich Social Signals
+**Endpoint:** `POST /api/enrichment/social-to-leads`  
+**Authentication:** Required (JWT)  
+**Description:** Convert multiple social signals into enriched lead records (max 20 per request).
+
+**Request Body:**
+```json
+{
+  "signals": [
+    {
+      "id": "reddit_abc123",
+      "platform": "reddit",
+      "author": "startup_founder",
+      "content": "Looking for CRM at Acme Corp. Budget $5k.",
+      "url": "https://reddit.com/r/saas/comments/abc123",
+      "intentScore": 92
+    }
+  ]
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "enriched": [
+    {
+      "enrichedData": {
+        "companyName": "Acme Corp",
+        "domain": "acmecorp.com",
+        "industry": "Software",
+        "companySize": "11-50",
+        "contactName": "Startup Founder",
+        "contactEmail": null,
+        "website": "https://acmecorp.com",
+        "buyingSignals": [
+          "Looking for CRM alternative",
+          "Budget mentioned: $5k",
+          "Active on r/saas"
+        ],
+        "tags": ["hot-lead", "urgent", "budget-conscious"],
+        "notes": "Found on Reddit r/saas. High intent (92). Budget: $5k. Timeline: urgent."
+      },
+      "score": 92,
+      "source": "reddit-r/saas",
+      "originalSignal": {
+        "id": "reddit_abc123",
+        "platform": "reddit",
+        "url": "https://reddit.com/r/saas/comments/abc123"
+      }
+    }
+  ],
+  "count": 1,
+  "processingTime": 1250
+}
+```
+
+---
+
+### 2. Auto-Scan and Create Leads
+**Endpoint:** `POST /api/enrichment/auto-scan-and-create`  
+**Authentication:** Required (JWT)  
+**Description:** Complete automation: scan social platforms, filter high-intent signals, enrich, and create leads in one request.
+
+**Request Body:**
+```json
+{
+  "platform": "all",
+  "subreddits": ["saas", "startups"],
+  "keywords": ["CRM", "sales tool"],
+  "minIntentScore": 70
+}
+```
+
+**Parameters:**
+- `platform`: "reddit" | "twitter" | "all"
+- `subreddits` (optional): Array of Reddit subreddits
+- `keywords` (optional): Array of search terms
+- `minIntentScore` (default: 70): Filter signals below this score
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Auto-scan complete: 5 new leads created, 2 existing leads updated",
+  "summary": {
+    "scanned": 47,
+    "highIntent": 12,
+    "processed": 10,
+    "created": 5,
+    "updated": 2,
+    "skipped": 3
+  },
+  "leads": [
+    {
+      "id": "507f1f77bcf86cd799439011",
+      "companyName": "Acme Corp",
+      "domain": "acmecorp.com",
+      "score": 92,
+      "status": "new",
+      "tags": ["hot-lead", "urgent"],
+      "source": "reddit-r/saas",
+      "createdAt": "2024-02-15T06:25:00.000Z"
+    }
+  ],
+  "duplicates": [
+    {
+      "companyName": "Example Inc",
+      "existingLeadId": "507f1f77bcf86cd799439012",
+      "action": "updated_buying_signals"
+    }
+  ],
+  "processingTime": 8500
+}
+```
+
+---
+
+### 3. Enrich Single Signal
+**Endpoint:** `POST /api/enrichment/single-lead`  
+**Authentication:** Required (JWT)  
+**Description:** Convert one social signal into an enriched lead record.
+
+**Request Body:**
+```json
+{
+  "signal": {
+    "id": "reddit_abc123",
+    "platform": "reddit",
+    "author": "startup_founder",
+    "content": "Looking for CRM at Acme Corp. Budget $5k.",
+    "url": "https://reddit.com/r/saas/comments/abc123",
+    "intentScore": 92
+  }
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "lead": {
+    "id": "507f1f77bcf86cd799439011",
+    "companyName": "Acme Corp",
+    "domain": "acmecorp.com",
+    "industry": "Software",
+    "companySize": "11-50",
+    "score": 92,
+    "buyingSignals": [
+      "Looking for CRM alternative",
+      "Budget mentioned: $5k"
+    ],
+    "tags": ["hot-lead", "urgent"],
+    "source": "reddit-r/saas",
+    "createdAt": "2024-02-15T06:25:00.000Z"
+  },
+  "action": "created"
+}
+```
+
+**Actions:**
+- `created`: New lead created
+- `updated`: Existing lead updated with new signals
+- `skipped`: Duplicate with no new information
+
+---
+
+## Social Listening + Enrichment Workflow
+
+### Recommended Usage
+
+**Daily Lead Generation:**
+1. Auto-scan all platforms for high-intent signals
+2. Filter for intent score ≥ 70
+3. Automatically enrich and create leads
+4. Review new leads in dashboard
+
+**Example:**
+```bash
+POST /api/enrichment/auto-scan-and-create
+{
+  "platform": "all",
+  "minIntentScore": 70
+}
+```
+
+**Manual Review Workflow:**
+1. Scan platforms individually
+2. Review signals with UI
+3. Select specific signals to convert
+4. Batch enrich selected signals
+
+**Example:**
+```bash
+# Step 1: Scan
+GET /api/social/reddit?subreddits=saas
+
+# Step 2: User selects signals in UI
+
+# Step 3: Enrich selected
+POST /api/enrichment/social-to-leads
+{
+  "signals": [selected_signal_1, selected_signal_2]
+}
+```
+
+### Best Practices
+
+1. **Rate Limiting**: Auto-scan processes max 10 leads at once to avoid rate limits
+2. **Filtering**: Use minIntentScore to focus on best opportunities
+3. **Duplicates**: Service automatically detects and merges duplicates
+4. **API Keys**: Configure Reddit/Twitter API keys for live data; falls back to demo mode
+5. **Scheduling**: Run auto-scan daily via cron for fresh leads
+
+### Environment Variables
+
+```env
+# Reddit API (optional, free tier available)
+REDDIT_CLIENT_ID=your_client_id
+REDDIT_CLIENT_SECRET=your_client_secret
+
+# Twitter API v2 (optional, requires developer account)
+TWITTER_BEARER_TOKEN=your_bearer_token
+
+# Future: Discord
+DISCORD_BOT_TOKEN=your_bot_token
+```
+
+**Note:** Without API keys, services work in demo mode with realistic mock data for testing.
+
+---
+
