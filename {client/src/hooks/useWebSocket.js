@@ -1,166 +1,74 @@
-import { useEffect, useRef, useState } from 'react';
-import io from 'socket.io-client';
-
-const SOCKET_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+import { useEffect, useState, useCallback } from 'react';
+import wsService from '../services/websocket';
 
 /**
- * Custom hook for WebSocket connection
- * @param {string} userId - User ID for authentication
- * @param {Object} options - Configuration options
- * @returns {Object} WebSocket utilities
+ * React hook for WebSocket real-time notifications
+ * @param {string} token - JWT authentication token
+ * @returns {Object} WebSocket state and utilities
  */
-export const useWebSocket = (userId, options = {}) => {
+export const useWebSocket = (token) => {
   const [isConnected, setIsConnected] = useState(false);
-  const [lastMessage, setLastMessage] = useState(null);
-  const socketRef = useRef(null);
-  const listenersRef = useRef({});
+  const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
-    // Don't connect if no userId or disabled
-    if (!userId || options.disabled) {
-      return;
-    }
+    if (!token) return;
 
-    // Initialize socket connection
-    const socket = io(SOCKET_URL, {
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
-      reconnectionAttempts: 5,
-      ...options.socketOptions
-    });
+    // Connect to WebSocket
+    wsService.connect(token);
 
-    socketRef.current = socket;
-
-    // Connection handlers
-    socket.on('connect', () => {
-      console.log('🔌 WebSocket connected:', socket.id);
+    // Set up event listeners
+    const unsubscribeConnected = wsService.on('connected', () => {
       setIsConnected(true);
-      
-      // Authenticate
-      socket.emit('authenticate', { userId });
     });
 
-    socket.on('authenticated', (data) => {
-      console.log('✅ WebSocket authenticated:', data);
-      if (options.onAuthenticated) {
-        options.onAuthenticated(data);
-      }
-    });
-
-    socket.on('disconnect', (reason) => {
-      console.log('🔌 WebSocket disconnected:', reason);
+    const unsubscribeDisconnected = wsService.on('disconnected', () => {
       setIsConnected(false);
-      if (options.onDisconnect) {
-        options.onDisconnect(reason);
-      }
     });
 
-    socket.on('connect_error', (error) => {
-      console.error('❌ WebSocket connection error:', error);
-      if (options.onError) {
-        options.onError(error);
-      }
-    });
-
-    // Pong handler for heartbeat
-    socket.on('pong', (data) => {
-      // Latency monitoring (optional)
-      if (options.onPong) {
-        options.onPong(data);
-      }
-    });
-
-    // Generic message handler
-    socket.onAny((event, data) => {
-      console.log(`📨 WebSocket event: ${event}`, data);
-      setLastMessage({ event, data, timestamp: Date.now() });
-
-      // Call registered listeners
-      if (listenersRef.current[event]) {
-        listenersRef.current[event].forEach(callback => {
-          try {
-            callback(data);
-          } catch (error) {
-            console.error(`Error in listener for ${event}:`, error);
-          }
-        });
-      }
-    });
-
-    // Cleanup on unmount
+    // Clean up on unmount
     return () => {
-      console.log('🔌 WebSocket disconnecting...');
-      socket.disconnect();
+      unsubscribeConnected();
+      unsubscribeDisconnected();
+      wsService.disconnect();
     };
-  }, [userId, options.disabled]);
+  }, [token]);
 
-  /**
-   * Subscribe to a specific event
-   * @param {string} event - Event name
-   * @param {Function} callback - Event handler
-   */
-  const on = (event, callback) => {
-    if (!listenersRef.current[event]) {
-      listenersRef.current[event] = [];
-    }
-    listenersRef.current[event].push(callback);
+  const addNotification = useCallback((notification) => {
+    setNotifications(prev => [{
+      id: Date.now(),
+      timestamp: new Date(),
+      ...notification
+    }, ...prev].slice(0, 50)); // Keep last 50 notifications
+  }, []);
 
-    // Return unsubscribe function
-    return () => {
-      listenersRef.current[event] = listenersRef.current[event].filter(
-        cb => cb !== callback
-      );
-    };
-  };
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
 
-  /**
-   * Emit an event to the server
-   * @param {string} event - Event name
-   * @param {*} data - Event data
-   */
-  const emit = (event, data) => {
-    if (socketRef.current && isConnected) {
-      socketRef.current.emit(event, data);
-    } else {
-      console.warn('⚠️ WebSocket not connected, cannot emit:', event);
-    }
-  };
-
-  /**
-   * Join a room
-   * @param {string} room - Room name
-   */
-  const joinRoom = (room) => {
-    emit('join_room', room);
-  };
-
-  /**
-   * Leave a room
-   * @param {string} room - Room name
-   */
-  const leaveRoom = (room) => {
-    emit('leave_room', room);
-  };
-
-  /**
-   * Send heartbeat ping
-   */
-  const ping = () => {
-    emit('ping');
-  };
+  const subscribe = useCallback((event, callback) => {
+    return wsService.on(event, callback);
+  }, []);
 
   return {
     isConnected,
-    lastMessage,
-    on,
-    emit,
-    joinRoom,
-    leaveRoom,
-    ping,
-    socket: socketRef.current
+    notifications,
+    addNotification,
+    clearNotifications,
+    subscribe
   };
+};
+
+/**
+ * Hook for specific WebSocket events
+ * @param {string} event - Event name to listen for
+ * @param {Function} callback - Callback when event is received
+ * @param {Array} deps - Dependencies for the callback
+ */
+export const useWebSocketEvent = (event, callback, deps = []) => {
+  useEffect(() => {
+    const unsubscribe = wsService.on(event, callback);
+    return unsubscribe;
+  }, [event, ...deps]);
 };
 
 export default useWebSocket;
