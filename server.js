@@ -53,6 +53,7 @@ const scrapingRoutes = require('./server/routes/scraping');
 const paymentRoutes = require('./server/routes/payments');
 
 // Apply rate limiters to specific routes
+app.use('/api/health', require('./server/routes/health'));
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/leads', leadRoutes);
 app.use('/api/scraping', scrapingLimiter, scrapingRoutes);
