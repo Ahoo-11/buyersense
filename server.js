@@ -60,6 +60,7 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/export', require('./server/routes/export'));
 app.use('/api/import', require('./server/routes/import'));
 app.use('/api/social', require('./server/routes/socialListening'));
+app.use('/api/scoring', require('./server/routes/advancedScoring'));
 app.use('/api/enrichment', require('./server/routes/enrichment'));
 app.use('/api/analytics', require('./server/routes/analytics'));
 
