@@ -1,5 +1,5 @@
 const express = require('express');
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY || 'sk_test_...');
+const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY || 'sk_test_demo');
 const { authMiddleware } = require('./auth');
 const router = express.Router();
 
@@ -9,25 +9,28 @@ const PLANS = {
     priceId: process.env.STRIPE_STARTER_PRICE_ID || 'price_starter',
     name: 'Starter',
     price: 29,
-    features: ['100 leads/month', 'Basic scoring', 'Email support']
+    features: ['100 leads/month', 'Basic scoring', 'Email support', 'Social listening (2 platforms)', 'CSV export']
   },
   professional: {
     priceId: process.env.STRIPE_PRO_PRICE_ID || 'price_pro',
     name: 'Professional', 
     price: 79,
-    features: ['1,000 leads/month', 'Advanced scoring', 'Web scraping', 'Priority support']
+    features: ['1,000 leads/month', 'Advanced AI scoring', 'Web scraping', 'All social platforms', 'Priority support', 'API access']
   },
   enterprise: {
     priceId: process.env.STRIPE_ENTERPRISE_PRICE_ID || 'price_enterprise',
     name: 'Enterprise',
     price: 199,
-    features: ['Unlimited leads', 'Custom scoring', 'API access', 'Dedicated support']
+    features: ['Unlimited leads', 'Custom scoring models', 'White-label option', 'Dedicated support', 'Team collaboration', 'SLA guarantee']
   }
 };
 
 // Get available plans
 router.get('/plans', (req, res) => {
-  res.json({ plans: PLANS });
+  res.json({ 
+    success: true,
+    plans: PLANS 
+  });
 });
 
 // Create checkout session
@@ -36,7 +39,22 @@ router.post('/checkout', authMiddleware, async (req, res) => {
     const { planId, successUrl, cancelUrl } = req.body;
     
     if (!PLANS[planId]) {
-      return res.status(400).json({ error: 'Invalid plan ID' });
+      return res.status(400).json({ 
+        success: false,
+        error: 'Invalid plan ID. Choose from: starter, professional, enterprise' 
+      });
+    }
+    
+    // Demo mode: return mock session
+    if (process.env.STRIPE_SECRET_KEY === 'sk_test_demo' || !process.env.STRIPE_SECRET_KEY) {
+      return res.json({
+        success: true,
+        demo: true,
+        message: 'Stripe demo mode - configure STRIPE_SECRET_KEY for live payments',
+        checkoutUrl: '/demo-payment?plan=' + planId,
+        sessionId: 'demo_session_' + Date.now(),
+        plan: PLANS[planId]
+      });
     }
     
     const session = await stripe.checkout.sessions.create({
@@ -58,139 +76,200 @@ router.post('/checkout', authMiddleware, async (req, res) => {
     });
     
     res.json({ 
+      success: true,
       checkoutUrl: session.url,
-      sessionId: session.id 
+      sessionId: session.id,
+      plan: PLANS[planId]
     });
     
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('Checkout error:', error);
+    res.status(500).json({ 
+      success: false,
+      error: error.message 
+    });
   }
 });
 
 // Verify checkout session
 router.get('/checkout/:sessionId', authMiddleware, async (req, res) => {
   try {
+    // Demo mode
+    if (req.params.sessionId.startsWith('demo_session')) {
+      return res.json({
+        success: true,
+        demo: true,
+        status: 'complete',
+        plan: 'professional',
+        message: 'Demo subscription activated'
+      });
+    }
+    
     const session = await stripe.checkout.sessions.retrieve(req.params.sessionId);
     
     if (session.metadata.userId !== req.user.userId.toString()) {
-      return res.status(403).json({ error: 'Access denied' });
+      return res.status(403).json({ 
+        success: false,
+        error: 'Access denied' 
+      });
     }
     
     res.json({
+      success: true,
       status: session.status,
-      paymentStatus: session.payment_status,
-      customerEmail: session.customer_email,
       plan: session.metadata.plan,
+      customerId: session.customer,
       subscriptionId: session.subscription
     });
     
   } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Create customer portal session
-router.post('/portal', authMiddleware, async (req, res) => {
-  try {
-    // In a real app, you'd store customer IDs in your database
-    const customers = await stripe.customers.list({
-      email: req.user.email,
-      limit: 1
+    console.error('Session verification error:', error);
+    res.status(500).json({ 
+      success: false,
+      error: error.message 
     });
-    
-    if (customers.data.length === 0) {
-      return res.status(404).json({ error: 'No subscription found' });
-    }
-    
-    const portalSession = await stripe.billingPortal.sessions.create({
-      customer: customers.data[0].id,
-      return_url: `${process.env.FRONTEND_URL}/dashboard`
-    });
-    
-    res.json({ portalUrl: portalSession.url });
-    
-  } catch (error) {
-    res.status(500).json({ error: error.message });
   }
 });
 
-// Webhook endpoint for Stripe events
-router.post('/webhook', express.raw({type: 'application/json'}), (req, res) => {
-  const sig = req.headers['stripe-signature'];
-  let event;
-  
-  try {
-    event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
-  } catch (err) {
-    console.log(`Webhook signature verification failed.`, err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
-  }
-  
-  // Handle the event
-  switch (event.type) {
-    case 'checkout.session.completed':
-      console.log('Payment succeeded:', event.data.object);
-      // Update user subscription status in database
-      break;
-    case 'customer.subscription.deleted':
-      console.log('Subscription cancelled:', event.data.object);
-      // Update user subscription status in database
-      break;
-    case 'invoice.payment_failed':
-      console.log('Payment failed:', event.data.object);
-      // Handle failed payment
-      break;
-    default:
-      console.log(`Unhandled event type ${event.type}`);
-  }
-  
-  res.json({received: true});
-});
-
-// Get user subscription status
+// Get current subscription
 router.get('/subscription', authMiddleware, async (req, res) => {
   try {
-    // In a real app, you'd store this info in your database
-    const customers = await stripe.customers.list({
-      email: req.user.email,
-      limit: 1
-    });
-    
-    if (customers.data.length === 0) {
-      return res.json({ 
-        hasSubscription: false,
-        plan: 'free'
+    // Demo mode
+    if (!process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY === 'sk_test_demo') {
+      return res.json({
+        success: true,
+        demo: true,
+        subscription: {
+          plan: 'professional',
+          status: 'active',
+          currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          cancelAtPeriodEnd: false
+        }
       });
     }
     
-    const subscriptions = await stripe.subscriptions.list({
-      customer: customers.data[0].id,
-      status: 'active',
-      limit: 1
-    });
-    
-    if (subscriptions.data.length === 0) {
-      return res.json({ 
-        hasSubscription: false,
-        plan: 'free'
-      });
-    }
-    
-    const subscription = subscriptions.data[0];
-    const planId = Object.keys(PLANS).find(key => 
-      PLANS[key].priceId === subscription.items.data[0].price.id
-    );
-    
+    // In a real app, you'd store customerId in user model
+    // For now, return demo data
     res.json({
-      hasSubscription: true,
-      plan: planId || 'unknown',
-      status: subscription.status,
-      currentPeriodEnd: new Date(subscription.current_period_end * 1000),
-      cancelAtPeriodEnd: subscription.cancel_at_period_end
+      success: true,
+      message: 'Connect Stripe customer ID to user account for live subscriptions',
+      subscription: null
     });
     
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('Subscription fetch error:', error);
+    res.status(500).json({ 
+      success: false,
+      error: error.message 
+    });
+  }
+});
+
+// Cancel subscription
+router.post('/cancel', authMiddleware, async (req, res) => {
+  try {
+    const { subscriptionId } = req.body;
+    
+    // Demo mode
+    if (!subscriptionId || subscriptionId.startsWith('demo')) {
+      return res.json({
+        success: true,
+        demo: true,
+        message: 'Demo subscription cancelled'
+      });
+    }
+    
+    const subscription = await stripe.subscriptions.update(subscriptionId, {
+      cancel_at_period_end: true
+    });
+    
+    res.json({
+      success: true,
+      message: 'Subscription will be cancelled at period end',
+      cancelAt: subscription.cancel_at
+    });
+    
+  } catch (error) {
+    console.error('Cancellation error:', error);
+    res.status(500).json({ 
+      success: false,
+      error: error.message 
+    });
+  }
+});
+
+// Stripe webhook handler
+router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  const sig = req.headers['stripe-signature'];
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  
+  if (!webhookSecret) {
+    console.log('Webhook received but no STRIPE_WEBHOOK_SECRET configured');
+    return res.sendStatus(400);
+  }
+  
+  try {
+    const event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+    
+    console.log('Webhook event received:', event.type);
+    
+    switch (event.type) {
+      case 'checkout.session.completed':
+        const session = event.data.object;
+        // Update user subscription status in database
+        console.log('Checkout completed for user:', session.metadata.userId);
+        console.log('Plan:', session.metadata.plan);
+        // TODO: Update user model with subscription details
+        break;
+        
+      case 'customer.subscription.updated':
+      case 'customer.subscription.deleted':
+        const subscription = event.data.object;
+        console.log('Subscription updated:', subscription.id, subscription.status);
+        // TODO: Update user model with new status
+        break;
+        
+      case 'invoice.payment_failed':
+        const invoice = event.data.object;
+        console.log('Payment failed for:', invoice.customer);
+        // TODO: Notify user of payment failure
+        break;
+    }
+    
+    res.json({ received: true });
+    
+  } catch (error) {
+    console.error('Webhook error:', error.message);
+    res.status(400).send(`Webhook Error: ${error.message}`);
+  }
+});
+
+// Usage tracking endpoint (for quota management)
+router.get('/usage', authMiddleware, async (req, res) => {
+  try {
+    // TODO: Implement actual usage tracking from database
+    // For now, return demo data
+    res.json({
+      success: true,
+      usage: {
+        leadsThisMonth: 47,
+        scrapingRequestsToday: 12,
+        plan: 'professional',
+        limits: {
+          leads: 1000,
+          scrapingDaily: 100
+        },
+        percentUsed: {
+          leads: 4.7,
+          scraping: 12
+        }
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ 
+      success: false,
+      error: error.message 
+    });
   }
 });
 

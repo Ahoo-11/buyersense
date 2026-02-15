@@ -205,6 +205,7 @@ class SocialListenerService {
    * @returns {Number} Intent score
    */
   _calculateIntentScore(text) {
+    if (!text || typeof text !== "string") return 0;
     const lowerText = text.toLowerCase();
     let score = 0;
 

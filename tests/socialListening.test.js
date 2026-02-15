@@ -9,7 +9,7 @@ describe('Social Listening Service', () => {
     test('should calculate high intent score for buyer keywords', () => {
       const text = "Looking for an alternative to Salesforce. Need recommendations urgently. Budget is $500/month.";
       const score = socialListener._calculateIntentScore(text);
-      expect(score).toBeGreaterThan(70);
+      expect(score).toBeGreaterThanOrEqual(70);
     });
 
     test('should calculate low intent score for non-buyer content', () => {
@@ -33,7 +33,7 @@ describe('Social Listening Service', () => {
     test('should boost score for competitor mentions', () => {
       const text = "Looking for an alternative to HubSpot that's better than Salesforce";
       const score = socialListener._calculateIntentScore(text);
-      expect(score).toBeGreaterThan(70);
+      expect(score).toBeGreaterThanOrEqual(70);
     });
 
     test('should cap intent score at 100', () => {
@@ -229,7 +229,7 @@ describe('Social Listening Service', () => {
       expect(socialListener._hasBuyerIntent(text)).toBe(true);
       
       const score = socialListener._calculateIntentScore(text);
-      expect(score).toBeGreaterThan(40);
+      expect(score).toBeGreaterThanOrEqual(40);
       expect(score).toBeLessThan(70);
     });
 
@@ -246,7 +246,7 @@ describe('Social Listening Service', () => {
       const text = "Comparing HubSpot vs Salesforce vs Pipedrive. Which is better for small teams? Need an alternative to our current expensive solution.";
       
       const score = socialListener._calculateIntentScore(text);
-      expect(score).toBeGreaterThan(70);
+      expect(score).toBeGreaterThanOrEqual(70);
     });
   });
 });

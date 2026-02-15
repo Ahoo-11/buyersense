@@ -63,6 +63,9 @@ app.use('/api/social', require('./server/routes/socialListening'));
 app.use('/api/enrichment', require('./server/routes/enrichment'));
 app.use('/api/analytics', require('./server/routes/analytics'));
 
+// Serve static landing page
+app.use(express.static('public'));
+
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   const healthcheck = {

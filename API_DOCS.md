@@ -1599,3 +1599,346 @@ DISCORD_BOT_TOKEN=your_bot_token
 
 ---
 
+
+---
+
+## Social Listening
+
+### GET /api/social/reddit
+Monitor Reddit for buyer intent signals.
+
+**Query Parameters:**
+```
+?subreddits=saas,startups&keywords=CRM,lead+generation&limit=20
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "platform": "reddit",
+  "signals": [
+    {
+      "id": "post_123",
+      "platform": "reddit",
+      "source": "r/saas",
+      "author": "john_startup",
+      "content": "Looking for a CRM alternative to Salesforce, budget $500/mo",
+      "url": "https://reddit.com/r/saas/...",
+      "timestamp": "2026-02-15T08:00:00.000Z",
+      "intentScore": 92,
+      "signals": {
+        "buyerIntent": true,
+        "urgency": "high",
+        "budget": 500
+      }
+    }
+  ],
+  "count": 15
+}
+```
+
+### GET /api/social/twitter
+Monitor Twitter for buyer intent signals.
+
+**Query Parameters:**
+```
+?keywords=need+CRM&limit=20
+```
+
+### GET /api/social/all
+Monitor all platforms simultaneously.
+
+**Query Parameters:**
+```
+?subreddits=saas,startups&keywords=CRM&limit=50
+```
+
+### GET /api/social/status
+Check social listening service status and configuration.
+
+**Response:**
+```json
+{
+  "success": true,
+  "platforms": {
+    "reddit": {
+      "configured": true,
+      "demo": false
+    },
+    "twitter": {
+      "configured": false,
+      "demo": true
+    }
+  }
+}
+```
+
+---
+
+## Lead Enrichment
+
+### POST /api/enrichment/social-to-leads
+Convert social signals to enriched leads (batch).
+
+**Request Body:**
+```json{
+  "signals": [
+    {
+      "id": "post_123",
+      "platform": "reddit",
+      "author": "john_startup",
+      "content": "Looking for CRM...",
+      "url": "https://...",
+      "intentScore": 92
+    }
+  ]
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "enriched": 5,
+  "failed": 0,
+  "data": [
+    {
+      "companyName": "Acme Corp",
+      "contactName": "John Doe",
+      "email": "john@acme.com",
+      "industry": "SaaS",
+      "companySize": "11-50",
+      "buyingSignals": ["competitor research", "budget mentioned"],
+      "source": "reddit",
+      "intentScore": 92
+    }
+  ]
+}
+```
+
+### POST /api/enrichment/auto-scan-and-create
+Full automation: scan social platforms → filter high-intent → enrich → create leads.
+
+**Request Body:**
+```json
+{
+  "platform": "all",
+  "subreddits": ["saas", "startups"],
+  "keywords": ["CRM", "lead generation"],
+  "minIntentScore": 70
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Auto-scan complete: 5 new leads created, 2 existing leads updated",
+  "summary": {
+    "scanned": 47,
+    "highIntent": 12,
+    "processed": 10,
+    "created": 5,
+    "updated": 2,
+    "skipped": 3
+  },
+  "leads": [...]
+}
+```
+
+### POST /api/enrichment/single-lead
+Convert a single social signal to a lead.
+
+**Request Body:**
+```json
+{
+  "signal": {
+    "id": "post_123",
+    "platform": "reddit",
+    "content": "...",
+    "intentScore": 92
+  }
+}
+```
+
+---
+
+## Payments & Subscriptions
+
+### GET /api/payments/plans
+Get available subscription plans.
+
+**Response:**
+```json
+{
+  "success": true,
+  "plans": {
+    "starter": {
+      "name": "Starter",
+      "price": 29,
+      "features": ["100 leads/month", "Basic scoring", ...]
+    },
+    "professional": {
+      "name": "Professional",
+      "price": 79,
+      "features": ["1,000 leads/month", "Advanced AI", ...]
+    },
+    "enterprise": {
+      "name": "Enterprise",
+      "price": 199,
+      "features": ["Unlimited leads", "Custom scoring", ...]
+    }
+  }
+}
+```
+
+### POST /api/payments/checkout
+Create Stripe checkout session (protected).
+
+**Request Body:**
+```json
+{
+  "planId": "professional",
+  "successUrl": "https://yourdomain.com/success",
+  "cancelUrl": "https://yourdomain.com/pricing"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "checkoutUrl": "https://checkout.stripe.com/...",
+  "sessionId": "cs_test_...",
+  "plan": {...}
+}
+```
+
+### GET /api/payments/checkout/:sessionId
+Verify checkout session status (protected).
+
+### GET /api/payments/subscription
+Get current user subscription (protected).
+
+**Response:**
+```json
+{
+  "success": true,
+  "subscription": {
+    "plan": "professional",
+    "status": "active",
+    "currentPeriodEnd": "2026-03-15T00:00:00.000Z",
+    "cancelAtPeriodEnd": false
+  }
+}
+```
+
+### POST /api/payments/cancel
+Cancel subscription at period end (protected).
+
+**Request Body:**
+```json
+{
+  "subscriptionId": "sub_..."
+}
+```
+
+### GET /api/payments/usage
+Get current usage and quota limits (protected).
+
+**Response:**
+```json
+{
+  "success": true,
+  "usage": {
+    "leadsThisMonth": 47,
+    "scrapingRequestsToday": 12,
+    "plan": "professional",
+    "limits": {
+      "leads": 1000,
+      "scrapingDaily": 100
+    },
+    "percentUsed": {
+      "leads": 4.7,
+      "scraping": 12
+    }
+  }
+}
+```
+
+### POST /api/payments/webhook
+Stripe webhook handler (do not call directly - configured in Stripe dashboard).
+
+---
+
+## Demo Mode
+
+Many endpoints support **demo mode** when API keys are not configured:
+
+- **Social Listening:** Returns mock high-intent signals
+- **Payments:** Returns demo subscription data
+- **Web Scraping:** Uses mock data for testing
+
+This allows full feature testing without external services.
+
+To enable live mode, configure environment variables:
+```env
+# Stripe
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_STARTER_PRICE_ID=price_...
+STRIPE_PRO_PRICE_ID=price_...
+STRIPE_ENTERPRISE_PRICE_ID=price_...
+
+# Reddit
+REDDIT_CLIENT_ID=your_client_id
+REDDIT_CLIENT_SECRET=your_client_secret
+
+# Twitter
+TWITTER_BEARER_TOKEN=your_bearer_token
+```
+
+---
+
+## Error Handling
+
+All endpoints return consistent error format:
+
+```json
+{
+  "success": false,
+  "error": "Error message here",
+  "details": {} // Optional additional context
+}
+```
+
+Common HTTP status codes:
+- `200` - Success
+- `400` - Bad request (invalid parameters)
+- `401` - Unauthorized (missing/invalid token)
+- `403` - Forbidden (insufficient permissions)
+- `404` - Not found
+- `429` - Rate limit exceeded
+- `500` - Internal server error
+
+---
+
+## Best Practices
+
+1. **Authentication:** Always include JWT token in Authorization header for protected endpoints
+2. **Rate Limiting:** Respect rate limits (100 req/15min general, 50/hr for scraping)
+3. **Pagination:** Use limit/offset for large result sets
+4. **Validation:** Check response.success before processing data
+5. **Demo Mode:** Test features without API keys, then configure for production
+6. **Webhooks:** Configure Stripe webhooks for subscription events
+7. **Error Handling:** Always handle errors gracefully
+8. **HTTPS:** Use HTTPS in production for secure token transmission
+
+---
+
+**API Version:** 1.0.0  
+**Last Updated:** February 15, 2026  
+**Base URL:** http://localhost:5000/api (dev) | https://yourdomain.com/api (prod)
+
+For support: support@buyersense.com
