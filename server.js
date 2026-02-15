@@ -63,6 +63,7 @@ app.use('/api/social', require('./server/routes/socialListening'));
 app.use('/api/scoring', require('./server/routes/advancedScoring'));
 app.use('/api/enrichment', require('./server/routes/enrichment'));
 app.use('/api/analytics', require('./server/routes/analytics'));
+app.use('/api/webhooks', require('./server/routes/webhooks'));
 
 // Serve static landing page
 app.use(express.static('public'));
@@ -90,6 +91,10 @@ app.get('/api', (req, res) => {
       leads: '/api/leads',
       scraping: '/api/scraping',
       payments: '/api/payments',
+      social: '/api/social',
+      enrichment: '/api/enrichment',
+      analytics: '/api/analytics',
+      webhooks: '/api/webhooks',
       health: '/api/health'
     },
     documentation: 'https://github.com/yourusername/buyersense#api-documentation'
