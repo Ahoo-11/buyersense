@@ -774,3 +774,383 @@ All endpoints return consistent error responses:
 - `429` - Too Many Requests (rate limit)
 - `500` - Internal Server Error
 
+
+---
+
+## Analytics Endpoints
+
+### 1. Get Overview Analytics
+**Endpoint:** `GET /api/analytics/overview`  
+**Authentication:** Required (JWT)  
+**Description:** Get comprehensive analytics for the dashboard including summary metrics, trends, and distributions.
+
+**Response:**
+```json
+{
+  "summary": {
+    "totalLeads": 150,
+    "hotLeads": 25,
+    "warmLeads": 60,
+    "coldLeads": 50,
+    "averageScore": 62.4,
+    "conversionRate": 8.7
+  },
+  "leadsByStatus": {
+    "new": 80,
+    "contacted": 40,
+    "qualified": 20,
+    "converted": 10,
+    "lost": 0
+  },
+  "topIndustries": [
+    { "industry": "Software", "count": 45 },
+    { "industry": "E-commerce", "count": 30 }
+  ],
+  "topTechnologies": [
+    { "technology": "React", "count": 50 },
+    { "technology": "AWS", "count": 40 }
+  ],
+  "conversionFunnel": [
+    { "stage": "New Leads", "count": 80 },
+    { "stage": "Contacted", "count": 40 },
+    { "stage": "Qualified", "count": 20 },
+    { "stage": "Converted", "count": 10 }
+  ],
+  "leadsOverTime": [
+    { "date": "2026-02-01", "count": 5 },
+    { "date": "2026-02-02", "count": 8 }
+  ],
+  "companySizeDistribution": [
+    { "size": "1-50", "count": 40 },
+    { "size": "50-100", "count": 35 }
+  ]
+}
+```
+
+---
+
+### 2. Get Scoring Distribution
+**Endpoint:** `GET /api/analytics/scoring-distribution`  
+**Authentication:** Required (JWT)  
+**Description:** Get the distribution of lead scores across score ranges.
+
+**Response:**
+```json
+{
+  "distribution": [
+    { "scoreRange": "0-20", "count": 10 },
+    { "scoreRange": "21-40", "count": 25 },
+    { "scoreRange": "41-60", "count": 50 },
+    { "scoreRange": "61-80", "count": 40 },
+    { "scoreRange": "81-100", "count": 25 }
+  ]
+}
+```
+
+---
+
+### 3. Get Performance Metrics
+**Endpoint:** `GET /api/analytics/performance`  
+**Authentication:** Required (JWT)  
+**Description:** Get performance metrics and growth trends.
+
+**Response:**
+```json
+{
+  "leadsThisMonth": 45,
+  "leadsLastMonth": 38,
+  "leadsThisWeek": 12,
+  "monthOverMonthGrowth": 18,
+  "totalConversions": 8,
+  "averageTimeToConversion": 14.5,
+  "conversionRate": 8.7
+}
+```
+
+---
+
+## Export Endpoints
+
+### 1. Export Leads to CSV
+**Endpoint:** `GET /api/export/leads/csv`  
+**Authentication:** Required (JWT)  
+**Description:** Export leads to CSV format with optional filtering.
+
+**Query Parameters:**
+- `status` (optional) - Filter by lead status (new, contacted, qualified, converted, lost)
+- `minScore` (optional) - Minimum score threshold (0-100)
+- `maxScore` (optional) - Maximum score threshold (0-100)
+
+**Example Request:**
+```
+GET /api/export/leads/csv?status=hot&minScore=70
+```
+
+**Response:**
+- Content-Type: `text/csv`
+- File download: `buyersense-leads-{timestamp}.csv`
+
+**CSV Columns:**
+- Company Name
+- Domain
+- Industry
+- Company Size
+- Contact Name
+- Contact Email
+- Contact Phone
+- Total Score
+- Classification
+- Priority
+- Status
+- Technologies
+- Job Postings
+- LinkedIn
+- Twitter
+- Created Date
+- Last Updated
+
+---
+
+### 2. Export Leads to JSON
+**Endpoint:** `GET /api/export/leads/json`  
+**Authentication:** Required (JWT)  
+**Description:** Export leads to JSON format with optional filtering.
+
+**Query Parameters:**
+- `status` (optional) - Filter by lead status
+- `minScore` (optional) - Minimum score threshold
+- `maxScore` (optional) - Maximum score threshold
+
+**Response:**
+```json
+{
+  "exportDate": "2026-02-15T01:05:00.000Z",
+  "totalLeads": 150,
+  "leads": [
+    {
+      "_id": "...",
+      "companyName": "Acme Corp",
+      "domain": "acmecorp.com",
+      "scoring": { "totalScore": 85, "classification": "hot" },
+      ...
+    }
+  ]
+}
+```
+
+---
+
+## Import Endpoints
+
+### 1. Import Leads from CSV
+**Endpoint:** `POST /api/import/leads/csv`  
+**Authentication:** Required (JWT)  
+**Content-Type:** `multipart/form-data`  
+**Description:** Import leads from a CSV file with automatic validation, scoring, and duplicate detection.
+
+**Request:**
+- `file` (required) - CSV file upload
+
+**Supported CSV Columns:**
+- Company Name / company_name / Company (required)
+- Domain / domain / Website (required)
+- Industry / industry
+- Company Size / company_size / Size
+- Contact Name / contact_name / Name
+- Contact Email / contact_email / Email
+- Contact Phone / contact_phone / Phone
+- Source / source
+- Buying Signals / buying_signals (comma-separated)
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Import completed",
+  "summary": {
+    "totalRows": 100,
+    "successfulImports": 85,
+    "duplicates": 10,
+    "errors": 5
+  },
+  "insertedLeads": [
+    {
+      "id": "...",
+      "companyName": "Acme Corp",
+      "domain": "acmecorp.com",
+      "score": 75
+    }
+  ],
+  "duplicateDomains": ["example.com", "test.com"],
+  "errors": [
+    {
+      "line": 15,
+      "error": "Missing required fields (Company Name and Domain)",
+      "data": { ... }
+    }
+  ]
+}
+```
+
+---
+
+### 2. Download Import Template
+**Endpoint:** `GET /api/import/template/csv`  
+**Authentication:** Required (JWT)  
+**Description:** Download a CSV template file for importing leads.
+
+**Response:**
+- Content-Type: `text/csv`
+- File download: `buyersense-import-template.csv`
+
+**Template Format:**
+```csv
+Company Name,Domain,Industry,Company Size,Contact Name,Contact Email,Contact Phone,Source,Buying Signals
+Acme Corp,acmecorp.com,Software,100-500,John Smith,john@acmecorp.com,555-0100,referral,"hiring engineers,tech blog"
+Example Inc,example.com,E-commerce,50-100,Jane Doe,jane@example.com,555-0200,linkedin,"recent funding,product launch"
+```
+
+---
+
+## Email Notifications (Server-Side)
+
+**Note:** Email notifications are triggered server-side and do not have public API endpoints. They are configured via environment variables.
+
+### Configuration
+
+Add to `.env`:
+```
+# Email Service Configuration
+EMAIL_SERVICE=gmail
+EMAIL_USER=your-email@gmail.com
+EMAIL_PASSWORD=your-app-password
+EMAIL_FROM=BuyerSense <notifications@buyersense.com>
+FRONTEND_URL=https://your-frontend.com
+
+# Optional: Custom SMTP
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+```
+
+### Notification Types
+
+#### 1. Hot Lead Alerts
+Sent when a new lead is classified as "hot" (score > 70).
+
+**Email Content:**
+- Lead company name and score
+- Contact information
+- Buying signals
+- Tech stack
+- Link to dashboard
+
+#### 2. Weekly Summary
+Sent every Monday with performance metrics.
+
+**Email Content:**
+- New leads this week
+- Hot leads count
+- Conversions
+- Average score
+- Top performing leads
+- Link to dashboard
+
+### Usage in Code
+
+```javascript
+const { sendHotLeadNotification, sendWeeklySummary } = require('./server/services/emailNotifications');
+
+// Send hot lead alert
+await sendHotLeadNotification('user@example.com', leadObject);
+
+// Send weekly summary
+await sendWeeklySummary('user@example.com', statsObject);
+```
+
+---
+
+## Complete Endpoint Summary
+
+### Total: 24 API Endpoints
+
+**Authentication (3)**
+- POST /api/auth/register
+- POST /api/auth/login
+- GET /api/auth/profile
+
+**Leads (7)**
+- GET /api/leads
+- GET /api/leads/:id
+- POST /api/leads
+- PUT /api/leads/:id
+- DELETE /api/leads/:id
+- GET /api/leads/high-value
+- PATCH /api/leads/:id/status
+
+**Scraping (3)**
+- POST /api/scraping/company
+- POST /api/scraping/bulk
+- GET /api/scraping/status
+
+**Payments (3)**
+- GET /api/payments/plans
+- POST /api/payments/create-checkout
+- POST /api/payments/webhook
+
+**Analytics (3)** ✨ NEW
+- GET /api/analytics/overview
+- GET /api/analytics/scoring-distribution
+- GET /api/analytics/performance
+
+**Export (2)** ✨ NEW
+- GET /api/export/leads/csv
+- GET /api/export/leads/json
+
+**Import (2)** ✨ NEW
+- POST /api/import/leads/csv
+- GET /api/import/template/csv
+
+**Health (1)**
+- GET /api/health
+
+---
+
+## Rate Limiting
+
+**Authentication Endpoints:**
+- 10 requests per 15 minutes per IP
+
+**Scraping Endpoints:**
+- 50 requests per hour per user
+- 2-second delay between scraping operations
+
+**Other Endpoints:**
+- Standard rate limiting applies
+
+---
+
+## Error Handling
+
+All endpoints follow consistent error response format:
+
+```json
+{
+  "message": "Error description",
+  "error": "Detailed error message (dev mode only)"
+}
+```
+
+**Common HTTP Status Codes:**
+- `200` - Success
+- `201` - Created
+- `400` - Bad Request (validation error)
+- `401` - Unauthorized (missing/invalid token)
+- `404` - Not Found
+- `429` - Too Many Requests (rate limit exceeded)
+- `500` - Server Error
+
+---
+
+**API Documentation Updated:** February 15, 2026  
+**Version:** 2.0 (Analytics, Export/Import features added)
