@@ -1,63 +1,61 @@
+import axios from 'axios';
+
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
-// Helper function to handle API responses
-const handleResponse = async (response) => {
-  const data = await response.json();
-  
-  if (!response.ok) {
-    throw new Error(data.message || 'API request failed');
-  }
-  
-  return data;
-};
-
-// Helper function to get auth token
-const getAuthToken = () => {
-  return localStorage.getItem('token');
-};
-
-// Helper function to create headers
-const createHeaders = (includeAuth = true) => {
-  const headers = {
+// Create axios instance
+const api = axios.create({
+  baseURL: API_URL,
+  headers: {
     'Content-Type': 'application/json',
-  };
-  
-  if (includeAuth) {
-    const token = getAuthToken();
+  },
+});
+
+// Request interceptor to add auth token
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('token');
     if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+      config.headers.Authorization = `Bearer ${token}`;
     }
+    return config;
+  },
+  (error) => {
+    return Promise.reject(error);
   }
-  
-  return headers;
-};
+);
+
+// Response interceptor to handle errors
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      // Clear auth and redirect to login
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
 
 // Authentication API
 export const authAPI = {
   register: async (userData) => {
-    const response = await fetch(`${API_URL}/auth/register`, {
-      method: 'POST',
-      headers: createHeaders(false),
-      body: JSON.stringify(userData),
-    });
-    return handleResponse(response);
+    const response = await api.post('/auth/register', userData);
+    if (response.data.token) {
+      localStorage.setItem('token', response.data.token);
+      localStorage.setItem('user', JSON.stringify(response.data.user));
+    }
+    return response.data;
   },
 
   login: async (credentials) => {
-    const response = await fetch(`${API_URL}/auth/login`, {
-      method: 'POST',
-      headers: createHeaders(false),
-      body: JSON.stringify(credentials),
-    });
-    const data = await handleResponse(response);
-    
-    // Store token in localStorage
-    if (data.token) {
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
+    const response = await api.post('/auth/login', credentials);
+    if (response.data.token) {
+      localStorage.setItem('token', response.data.token);
+      localStorage.setItem('user', JSON.stringify(response.data.user));
     }
-    
-    return data;
+    return response.data;
   },
 
   logout: () => {
@@ -66,11 +64,8 @@ export const authAPI = {
   },
 
   getProfile: async () => {
-    const response = await fetch(`${API_URL}/auth/profile`, {
-      method: 'GET',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.get('/auth/profile');
+    return response.data;
   },
 
   getCurrentUser: () => {
@@ -79,150 +74,89 @@ export const authAPI = {
   },
 
   isAuthenticated: () => {
-    return !!getAuthToken();
+    return !!localStorage.getItem('token');
   },
 };
 
 // Leads API
 export const leadsAPI = {
-  // Get all leads with optional filters
   getLeads: async (filters = {}) => {
-    const queryParams = new URLSearchParams();
-    
-    if (filters.classification) queryParams.append('classification', filters.classification);
-    if (filters.priority) queryParams.append('priority', filters.priority);
-    if (filters.page) queryParams.append('page', filters.page);
-    if (filters.limit) queryParams.append('limit', filters.limit);
-    
-    const url = `${API_URL}/leads${queryParams.toString() ? '?' + queryParams.toString() : ''}`;
-    
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.get('/leads', { params: filters });
+    return response.data;
   },
 
-  // Get high-value leads only
   getHighValueLeads: async () => {
-    const response = await fetch(`${API_URL}/leads/high-value`, {
-      method: 'GET',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.get('/leads/high-value');
+    return response.data;
   },
 
-  // Get a single lead by ID
   getLead: async (id) => {
-    const response = await fetch(`${API_URL}/leads/${id}`, {
-      method: 'GET',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.get(`/leads/${id}`);
+    return response.data;
   },
 
-  // Create a new lead
   createLead: async (leadData) => {
-    const response = await fetch(`${API_URL}/leads`, {
-      method: 'POST',
-      headers: createHeaders(true),
-      body: JSON.stringify(leadData),
-    });
-    return handleResponse(response);
+    const response = await api.post('/leads', leadData);
+    return response.data;
   },
 
-  // Update a lead
   updateLead: async (id, leadData) => {
-    const response = await fetch(`${API_URL}/leads/${id}`, {
-      method: 'PUT',
-      headers: createHeaders(true),
-      body: JSON.stringify(leadData),
-    });
-    return handleResponse(response);
+    const response = await api.put(`/leads/${id}`, leadData);
+    return response.data;
   },
 
-  // Delete a lead
   deleteLead: async (id) => {
-    const response = await fetch(`${API_URL}/leads/${id}`, {
-      method: 'DELETE',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.delete(`/leads/${id}`);
+    return response.data;
   },
 };
 
 // Web Scraping API
 export const scrapingAPI = {
-  // Scrape a single company
   scrapeCompany: async (domain) => {
-    const response = await fetch(`${API_URL}/scraping/company`, {
-      method: 'POST',
-      headers: createHeaders(true),
-      body: JSON.stringify({ domain }),
-    });
-    return handleResponse(response);
+    const response = await api.post('/scraping/company', { domain });
+    return response.data;
   },
 
-  // Bulk scrape multiple companies
   bulkScrape: async (domains) => {
-    const response = await fetch(`${API_URL}/scraping/bulk`, {
-      method: 'POST',
-      headers: createHeaders(true),
-      body: JSON.stringify({ domains }),
-    });
-    return handleResponse(response);
+    const response = await api.post('/scraping/bulk', { domains });
+    return response.data;
   },
 
-  // Get scraping service status
   getStatus: async () => {
-    const response = await fetch(`${API_URL}/scraping/status`, {
-      method: 'GET',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.get('/scraping/status');
+    return response.data;
   },
 };
 
 // Payment API
 export const paymentAPI = {
-  // Get available pricing plans
   getPlans: async () => {
-    const response = await fetch(`${API_URL}/payments/plans`, {
-      method: 'GET',
-      headers: createHeaders(false),
-    });
-    return handleResponse(response);
+    const response = await api.get('/payments/plans');
+    return response.data;
   },
 
-  // Create checkout session
   createCheckout: async (planId) => {
-    const response = await fetch(`${API_URL}/payments/create-checkout`, {
-      method: 'POST',
-      headers: createHeaders(true),
-      body: JSON.stringify({ planId }),
-    });
-    return handleResponse(response);
+    const response = await api.post('/payments/create-checkout', { planId });
+    return response.data;
   },
 
-  // Get customer portal URL
   getPortalUrl: async () => {
-    const response = await fetch(`${API_URL}/payments/customer-portal`, {
-      method: 'POST',
-      headers: createHeaders(true),
-    });
-    return handleResponse(response);
+    const response = await api.post('/payments/customer-portal');
+    return response.data;
   },
 };
 
 // Health Check API
 export const healthAPI = {
   check: async () => {
-    const response = await fetch(`${API_URL.replace('/api', '')}/api/health`, {
-      method: 'GET',
-    });
-    return handleResponse(response);
+    const response = await api.get('/health');
+    return response.data;
   },
 };
+
+// Export the axios instance for custom requests
+export { api };
 
 export default {
   auth: authAPI,

@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import LeadScrapeForm from '../components/LeadScrapeForm';
 import LeadTable from '../components/LeadTable';
+import ExportLeads from '../components/ExportLeads';
+import ImportLeads from '../components/ImportLeads';
 import { leadsAPI, authAPI } from '../services/api';
 
 function Dashboard() {
@@ -66,6 +68,11 @@ function Dashboard() {
     fetchDashboardData(); // Refresh analytics
   };
 
+  const handleImportSuccess = (result) => {
+    // Refresh leads after successful import
+    fetchDashboardData();
+  };
+
   const handleLogout = () => {
     authAPI.logout();
     navigate('/login');
@@ -99,6 +106,19 @@ function Dashboard() {
         </div>
       </div>
 
+      <div style={{ textAlign: 'center', margin: '20px 0' }}>
+        <Link to="/analytics" style={{
+          padding: '10px 20px',
+          backgroundColor: '#1976d2',
+          color: 'white',
+          textDecoration: 'none',
+          borderRadius: '4px',
+          display: 'inline-block'
+        }}>
+          📊 View Full Analytics Dashboard
+        </Link>
+      </div>
+
       <div className="recent-leads">
         <h3>🚀 Recent High-Value Leads</h3>
         <LeadTable 
@@ -113,13 +133,17 @@ function Dashboard() {
           <h3>👋 Welcome to BuyerSense!</h3>
           <p>You don't have any leads yet. Get started by:</p>
           <ol>
-            <li>Click the "🕷️ Scrape Leads" tab</li>
-            <li>Enter a company domain (e.g., stripe.com)</li>
-            <li>Let our AI analyze and score the lead</li>
+            <li>Click the "🕷️ Scrape Leads" tab to add leads automatically</li>
+            <li>Or use "📥 Import/Export" to upload a CSV file</li>
           </ol>
-          <button onClick={() => setActiveTab('scraping')} className="cta-btn">
-            Start Scraping →
-          </button>
+          <div style={{ marginTop: '15px' }}>
+            <button onClick={() => setActiveTab('scraping')} className="cta-btn" style={{ marginRight: '10px' }}>
+              Start Scraping →
+            </button>
+            <button onClick={() => setActiveTab('import')} className="cta-btn">
+              Import CSV →
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -158,6 +182,13 @@ function Dashboard() {
     </div>
   );
 
+  const renderImportExport = () => (
+    <div className="import-export-tab">
+      <ImportLeads onImportSuccess={handleImportSuccess} />
+      <ExportLeads />
+    </div>
+  );
+
   const user = authAPI.getCurrentUser() || {};
 
   return (
@@ -189,12 +220,19 @@ function Dashboard() {
         >
           🕷️ Scrape Leads
         </button>
+        <button 
+          className={`tab-btn ${activeTab === 'import' ? 'active' : ''}`}
+          onClick={() => setActiveTab('import')}
+        >
+          📥 Import/Export
+        </button>
       </div>
 
       <div className="dashboard-content">
         {activeTab === 'overview' && renderOverview()}
         {activeTab === 'leads' && renderLeads()}
         {activeTab === 'scraping' && renderScraping()}
+        {activeTab === 'import' && renderImportExport()}
       </div>
     </div>
   );
