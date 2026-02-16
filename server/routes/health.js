@@ -56,9 +56,9 @@ router.get('/detailed', async (req, res) => {
         status: dbStatusMap[dbStatus] || 'unknown',
         ready: dbStatus === 1
       },
-      stripe: {
-        configured: !!(process.env.STRIPE_SECRET_KEY),
-        ready: !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET)
+      dodoPayments: {
+        configured: !!(process.env.DODO_PAYMENTS_API_KEY),
+        ready: !!(process.env.DODO_PAYMENTS_API_KEY && process.env.DODO_PAYMENTS_WEBHOOK_SECRET)
       },
       email: {
         configured: !!(process.env.EMAIL_USER || process.env.SMTP_HOST),

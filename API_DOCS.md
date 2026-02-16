@@ -310,7 +310,7 @@ Get scraping service status.
 
 ---
 
-### Payments (Stripe Integration)
+### Payments (DodoPayments Integration)
 
 #### GET /api/payments/plans
 Get available pricing plans.
@@ -362,7 +362,7 @@ Get available pricing plans.
 ```
 
 #### POST /api/payments/checkout
-Create Stripe checkout session (protected).
+Create DodoPayments checkout session (protected).
 
 **Request Body:**
 ```json
@@ -375,7 +375,7 @@ Create Stripe checkout session (protected).
 ```json
 {
   "sessionId": "cs_test_a1b2c3d4...",
-  "url": "https://checkout.stripe.com/pay/cs_test_a1b2c3d4..."
+  "url": "https://checkout.dodopayments.com/session/cs_test_a1b2c3d4..."
 }
 ```
 
@@ -400,7 +400,7 @@ Create customer portal session (protected).
 **Response:**
 ```json
 {
-  "url": "https://billing.stripe.com/session/..."
+  "url": "https://portal.dodopayments.com/session/..."
 }
 ```
 
@@ -473,23 +473,24 @@ All errors follow this format:
 
 ## Webhooks
 
-### Stripe Webhook
+### DodoPayments Webhook
 
 **Endpoint:** `POST /api/payments/webhook`
 
-Receives Stripe events for subscription updates, payment failures, etc.
+Receives DodoPayments events for subscription updates, payment failures, etc.
 
 **Headers:**
 ```
-stripe-signature: <signature>
+x-dodo-signature: <signature>
 ```
 
 **Supported Events:**
 - `checkout.session.completed`
-- `customer.subscription.updated`
-- `customer.subscription.deleted`
-- `invoice.payment_succeeded`
-- `invoice.payment_failed`
+- `subscription.created`
+- `subscription.updated`
+- `subscription.deleted`
+- `payment.succeeded`
+- `payment.failed`
 
 ---
 
@@ -1794,7 +1795,7 @@ Get available subscription plans.
 ```
 
 ### POST /api/payments/checkout
-Create Stripe checkout session (protected).
+Create DodoPayments checkout session (protected).
 
 **Request Body:**
 ```json
@@ -1809,7 +1810,7 @@ Create Stripe checkout session (protected).
 ```json
 {
   "success": true,
-  "checkoutUrl": "https://checkout.stripe.com/...",
+  "url": "https://checkout.dodopayments.com/...",
   "sessionId": "cs_test_...",
   "plan": {...}
 }
@@ -1868,7 +1869,7 @@ Get current usage and quota limits (protected).
 ```
 
 ### POST /api/payments/webhook
-Stripe webhook handler (do not call directly - configured in Stripe dashboard).
+DodoPayments webhook handler (do not call directly - configured in DodoPayments dashboard).
 
 ---
 
@@ -1884,12 +1885,13 @@ This allows full feature testing without external services.
 
 To enable live mode, configure environment variables:
 ```env
-# Stripe
-STRIPE_SECRET_KEY=sk_live_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_STARTER_PRICE_ID=price_...
-STRIPE_PRO_PRICE_ID=price_...
-STRIPE_ENTERPRISE_PRICE_ID=price_...
+# DodoPayments
+DODO_PAYMENTS_API_KEY=your_api_key_here
+DODO_PAYMENTS_WEBHOOK_SECRET=your_webhook_secret_here
+DODO_PAYMENTS_ENVIRONMENT=test_mode
+DODO_STARTER_PRODUCT_ID=your_starter_product_id
+DODO_PRO_PRODUCT_ID=your_pro_product_id
+DODO_ENTERPRISE_PRODUCT_ID=your_enterprise_product_id
 
 # Reddit
 REDDIT_CLIENT_ID=your_client_id
@@ -1931,7 +1933,7 @@ Common HTTP status codes:
 3. **Pagination:** Use limit/offset for large result sets
 4. **Validation:** Check response.success before processing data
 5. **Demo Mode:** Test features without API keys, then configure for production
-6. **Webhooks:** Configure Stripe webhooks for subscription events
+6. **Webhooks:** Configure DodoPayments webhooks for subscription events
 7. **Error Handling:** Always handle errors gracefully
 8. **HTTPS:** Use HTTPS in production for secure token transmission
 

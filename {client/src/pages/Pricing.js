@@ -12,7 +12,7 @@ function Pricing() {
       name: 'Starter',
       price: 29,
       features: [
-        '100 leads per month',
+        '500 leads per month',
         'Basic lead scoring',
         'Email support',
         'Web scraping API access',
@@ -26,7 +26,7 @@ function Pricing() {
       price: 79,
       popular: true,
       features: [
-        '1,000 leads per month',
+        '2,000 leads per month',
         'Advanced lead scoring',
         'Web scraping with bulk imports',
         'Priority support',
@@ -79,8 +79,8 @@ function Pricing() {
         }
       );
 
-      // Redirect to Stripe checkout
-      window.location.href = response.data.checkoutUrl;
+      // Redirect to DodoPayments checkout
+      window.location.href = response.data.url;
     } catch (error) {
       console.error('Checkout error:', error);
       alert('Failed to start checkout. Please try again.');
@@ -144,7 +144,7 @@ function Pricing() {
 
         <div className="faq-item">
           <h3>What payment methods do you accept?</h3>
-          <p>We accept all major credit cards, debit cards, and ACH transfers through Stripe.</p>
+          <p>We accept all major credit cards, debit cards, and ACH transfers through DodoPayments.</p>
         </div>
 
         <div className="faq-item">

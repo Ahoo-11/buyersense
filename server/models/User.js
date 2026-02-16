@@ -34,8 +34,8 @@ const userSchema = new mongoose.Schema({
       enum: ['active', 'inactive', 'canceled', 'past_due', 'trialing'],
       default: 'inactive'
     },
-    stripeCustomerId: String,
-    stripeSubscriptionId: String,
+    dodoCustomerId: String,
+    dodoSubscriptionId: String,
     currentPeriodStart: Date,
     currentPeriodEnd: Date,
     cancelAtPeriodEnd: Boolean,

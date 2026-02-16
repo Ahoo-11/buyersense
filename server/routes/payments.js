@@ -1,35 +1,38 @@
 const express = require('express');
 const router = express.Router();
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+const DodoPayments = require('dodopayments');
 const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 
-// Pricing configuration
+const dodoClient = new DodoPayments({
+  bearerToken: process.env.DODO_PAYMENTS_API_KEY,
+  environment: process.env.DODO_PAYMENTS_ENVIRONMENT || 'test_mode'
+});
+
 const PRICING_PLANS = {
   starter: {
     name: 'Starter',
     price: 29,
-    priceId: process.env.STRIPE_STARTER_PRICE_ID,
+    productId: process.env.DODO_STARTER_PRODUCT_ID,
     limits: { leads: 500, scrapingDaily: 50 }
   },
   professional: {
     name: 'Professional',
     price: 79,
-    priceId: process.env.STRIPE_PRO_PRICE_ID,
+    productId: process.env.DODO_PRO_PRODUCT_ID,
     limits: { leads: 2000, scrapingDaily: 200 }
   },
   enterprise: {
     name: 'Enterprise',
     price: 199,
-    priceId: process.env.STRIPE_ENTERPRISE_PRICE_ID,
+    productId: process.env.DODO_ENTERPRISE_PRODUCT_ID,
     limits: { leads: 10000, scrapingDaily: 1000 }
   }
 };
 
-// Create checkout session
 router.post('/create-checkout-session', authMiddleware, async (req, res) => {
   try {
-    const { plan } = req.body; // 'starter', 'professional', or 'enterprise'
+    const { plan } = req.body;
     
     if (!PRICING_PLANS[plan]) {
       return res.status(400).json({ error: 'Invalid plan selected' });
@@ -40,26 +43,25 @@ router.post('/create-checkout-session', authMiddleware, async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
     
-    // Create or retrieve Stripe customer
-    let customerId = user.subscription.stripeCustomerId;
+    let customerId = user.subscription.dodoCustomerId;
     if (!customerId) {
-      const customer = await stripe.customers.create({
+      const customer = await dodoClient.customers.create({
         email: user.email,
         metadata: { userId: user._id.toString() }
       });
-      customerId = customer.id;
-      user.subscription.stripeCustomerId = customerId;
+      customerId = customer.customer_id;
+      user.subscription.dodoCustomerId = customerId;
       await user.save();
     }
     
-    const session = await stripe.checkout.sessions.create({
-      customer: customerId,
-      payment_method_types: ['card'],
-      line_items: [{
-        price: PRICING_PLANS[plan].priceId,
-        quantity: 1,
+    const planConfig = PRICING_PLANS[plan];
+    
+    const checkoutSession = await dodoClient.checkoutSessions.create({
+      customer_id: customerId,
+      product_cart: [{
+        product_id: planConfig.productId,
+        quantity: 1
       }],
-      mode: 'subscription',
       success_url: `${process.env.FRONTEND_URL}/dashboard?success=true&plan=${plan}`,
       cancel_url: `${process.env.FRONTEND_URL}/pricing?canceled=true`,
       metadata: {
@@ -68,69 +70,70 @@ router.post('/create-checkout-session', authMiddleware, async (req, res) => {
       }
     });
     
-    res.json({ url: session.url });
+    res.json({ url: checkoutSession.url });
   } catch (error) {
     console.error('Checkout error:', error);
     res.status(500).json({ error: error.message });
   }
 });
 
-// Create customer portal session
 router.post('/create-portal-session', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.userId);
-    if (!user || !user.subscription.stripeCustomerId) {
+    if (!user || !user.subscription.dodoCustomerId) {
       return res.status(400).json({ error: 'No active subscription found' });
     }
     
-    const session = await stripe.billingPortal.sessions.create({
-      customer: user.subscription.stripeCustomerId,
-      return_url: `${process.env.FRONTEND_URL}/dashboard`,
+    const portalSession = await dodoClient.customerPortal.create({
+      customer_id: user.subscription.dodoCustomerId,
+      return_url: `${process.env.FRONTEND_URL}/dashboard`
     });
     
-    res.json({ url: session.url });
+    res.json({ url: portalSession.url });
   } catch (error) {
     console.error('Portal error:', error);
     res.status(500).json({ error: error.message });
   }
 });
 
-// Stripe webhook handler
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  const sig = req.headers['stripe-signature'];
+  const signature = req.headers['x-dodo-signature'];
+  const webhookSecret = process.env.DODO_PAYMENTS_WEBHOOK_SECRET;
   
-  let event;
   try {
-    event = stripe.webhooks.constructEvent(
+    const isValid = dodoClient.webhooks.validateSignature(
       req.body,
-      sig,
-      process.env.STRIPE_WEBHOOK_SECRET
+      signature,
+      webhookSecret
     );
-  } catch (err) {
-    console.error('⚠️  Webhook signature verification failed:', err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
-  }
-  
-  try {
-    switch (event.type) {
+    
+    if (!isValid) {
+      console.error('⚠️  Webhook signature verification failed');
+      return res.status(400).send('Webhook Error: Invalid signature');
+    }
+    
+    const event = JSON.parse(req.body);
+    
+    switch (event.event_type) {
       case 'checkout.session.completed':
-        await handleCheckoutCompleted(event.data.object);
+        await handleCheckoutCompleted(event.data);
         break;
         
-      case 'customer.subscription.updated':
-        await handleSubscriptionUpdated(event.data.object);
+      case 'subscription.created':
+      case 'subscription.updated':
+        await handleSubscriptionUpdated(event.data);
         break;
         
-      case 'customer.subscription.deleted':
-        await handleSubscriptionDeleted(event.data.object);
+      case 'subscription.deleted':
+        await handleSubscriptionDeleted(event.data);
         break;
         
-      case 'invoice.payment_succeeded':
-        await handlePaymentSucceeded(event.data.object);
+      case 'payment.succeeded':
+        await handlePaymentSucceeded(event.data);
         break;
         
-      case 'invoice.payment_failed':
-        await handlePaymentFailed(event.data.object);
+      case 'payment.failed':
+        await handlePaymentFailed(event.data);
         break;
     }
     
@@ -141,10 +144,14 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
   }
 });
 
-// Webhook handlers
-async function handleCheckoutCompleted(session) {
-  const userId = session.metadata.userId;
-  const plan = session.metadata.plan;
+async function handleCheckoutCompleted(data) {
+  const userId = data.metadata?.userId;
+  const plan = data.metadata?.plan;
+  
+  if (!userId) {
+    console.error('UserId not found in webhook data');
+    return;
+  }
   
   const user = await User.findById(userId);
   if (!user) {
@@ -154,46 +161,44 @@ async function handleCheckoutCompleted(session) {
   
   user.subscription.plan = plan;
   user.subscription.status = 'active';
-  user.subscription.stripeCustomerId = session.customer;
-  user.subscription.stripeSubscriptionId = session.subscription;
+  user.subscription.dodoCustomerId = data.customer_id;
+  user.subscription.dodoSubscriptionId = data.subscription_id;
   user.updateLimitsForPlan();
   
   await user.save();
   console.log(`✅ Subscription activated for user ${user.email} - Plan: ${plan}`);
   
-  // Send welcome email
   const emailService = require('../services/emailNotifications');
   await emailService.sendSubscriptionConfirmation(user.email, plan);
 }
 
-async function handleSubscriptionUpdated(subscription) {
-  const user = await User.findOne({ 'subscription.stripeSubscriptionId': subscription.id });
+async function handleSubscriptionUpdated(data) {
+  const user = await User.findById(data.metadata?.userId);
   if (!user) {
-    console.error('User not found for subscription:', subscription.id);
-    return;
+    const userByCustomer = await User.findOne({ 'subscription.dodoCustomerId': data.customer_id });
+    if (!userByCustomer) {
+      console.error('User not found for subscription:', data.subscription_id);
+      return;
+    }
+    user = userByCustomer;
   }
   
-  user.subscription.status = subscription.status;
-  user.subscription.currentPeriodStart = new Date(subscription.current_period_start * 1000);
-  user.subscription.currentPeriodEnd = new Date(subscription.current_period_end * 1000);
-  user.subscription.cancelAtPeriodEnd = subscription.cancel_at_period_end;
+  user.subscription.status = data.status;
+  user.subscription.currentPeriodStart = new Date(data.current_period_start * 1000);
+  user.subscription.currentPeriodEnd = new Date(data.current_period_end * 1000);
+  user.subscription.cancelAtPeriodEnd = data.cancel_at_period_end;
   
-  // Update plan if changed
-  if (subscription.items.data[0]) {
-    const priceId = subscription.items.data[0].price.id;
-    const planEntry = Object.entries(PRICING_PLANS).find(([_, p]) => p.priceId === priceId);
-    if (planEntry) {
-      user.subscription.plan = planEntry[0];
-      user.updateLimitsForPlan();
-    }
+  if (data.metadata?.plan) {
+    user.subscription.plan = data.metadata.plan;
+    user.updateLimitsForPlan();
   }
   
   await user.save();
-  console.log(`✅ Subscription updated for user ${user.email} - Status: ${subscription.status}`);
+  console.log(`✅ Subscription updated for user ${user.email} - Status: ${data.status}`);
 }
 
-async function handleSubscriptionDeleted(subscription) {
-  const user = await User.findOne({ 'subscription.stripeSubscriptionId': subscription.id });
+async function handleSubscriptionDeleted(data) {
+  const user = await User.findOne({ 'subscription.dodoSubscriptionId': data.subscription_id });
   if (!user) return;
   
   user.subscription.plan = 'free';
@@ -203,24 +208,22 @@ async function handleSubscriptionDeleted(subscription) {
   await user.save();
   console.log(`❌ Subscription canceled for user ${user.email}`);
   
-  // Send cancellation email
   const emailService = require('../services/emailNotifications');
   await emailService.sendSubscriptionCanceled(user.email);
 }
 
-async function handlePaymentSucceeded(invoice) {
-  const user = await User.findOne({ 'subscription.stripeCustomerId': invoice.customer });
+async function handlePaymentSucceeded(data) {
+  const user = await User.findOne({ 'subscription.dodoCustomerId': data.customer_id });
   if (!user) return;
   
-  console.log(`✅ Payment succeeded for user ${user.email} - Amount: $${invoice.amount_paid / 100}`);
+  console.log(`✅ Payment succeeded for user ${user.email} - Amount: $${data.amount}`);
   
-  // Send receipt email
   const emailService = require('../services/emailNotifications');
-  await emailService.sendPaymentReceipt(user.email, invoice);
+  await emailService.sendPaymentReceipt(user.email, data);
 }
 
-async function handlePaymentFailed(invoice) {
-  const user = await User.findOne({ 'subscription.stripeCustomerId': invoice.customer });
+async function handlePaymentFailed(data) {
+  const user = await User.findOne({ 'subscription.dodoCustomerId': data.customer_id });
   if (!user) return;
   
   user.subscription.status = 'past_due';
@@ -228,12 +231,10 @@ async function handlePaymentFailed(invoice) {
   
   console.log(`⚠️  Payment failed for user ${user.email}`);
   
-  // Send payment failure notification
   const emailService = require('../services/emailNotifications');
-  await emailService.sendPaymentFailed(user.email, invoice);
+  await emailService.sendPaymentFailed(user.email, data);
 }
 
-// Get current subscription status
 router.get('/subscription', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.userId);
@@ -255,7 +256,6 @@ router.get('/subscription', authMiddleware, async (req, res) => {
   }
 });
 
-// Get usage and limits
 router.get('/usage', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.userId);
@@ -263,7 +263,6 @@ router.get('/usage', authMiddleware, async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
     
-    // Reset usage counters if needed
     await user.resetUsageIfNeeded();
     
     res.json({
